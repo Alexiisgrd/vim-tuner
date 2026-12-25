@@ -198,6 +198,31 @@ function! Test_interactive() abort
   call assert_true(index(lines, 'set number') >= 0)
   call assert_true(index(lines, 'set laststatus=0') >= 0)
   set laststatus=2 tabstop=8 nonumber
+
+  " A registered option: choices from a function, on_change, save: 0.
+  let g:changes = []
+  call tuner#register('vim-alpha', {'options': [
+        \ {'name': 'alpha_mode', 'type': 'choice', 'choices': 'AlphaModes',
+        \  'default': 'fast', 'save': 0, 'on_change': 'AlphaChanged'}]})
+  call feedkeys("jj+ q", 't')
+  Tuner vim-alpha
+  call assert_equal('turbo', g:alpha_mode)
+  call assert_equal([['g:alpha_mode', 'slow'], ['g:alpha_mode', 'turbo']], g:changes)
+  call assert_equal([], filter(readfile(g:tuner_vimrc), 'v:val =~# "alpha_mode"'))
+  call feedkeys("jjrq", 't')
+  Tuner vim-alpha
+  call assert_equal('fast', g:alpha_mode)
+  call assert_equal(['g:alpha_mode', 'fast'], g:changes[-1])
+  unlet g:tuner_registry g:changes
+endfunction
+
+function! AlphaModes() abort
+  return ['fast', 'slow', 'turbo']
+endfunction
+
+function! AlphaChanged(key, value) abort
+  call add(g:changes, [a:key, a:value])
+  return 'changed'
 endfunction
 
 let s:tests = ['Test_parse_default', 'Test_parse_doc', 'Test_parse_code', 'Test_scan',

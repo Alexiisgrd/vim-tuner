@@ -561,11 +561,38 @@ function! s:apply(opt, value) abort
     let st.message = 'Error: ' . substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', '')
     return
   endtry
+  if !get(a:opt, 'save', 1)
+    " The plugin keeps the value itself (in on_change).
+    if has_key(st.vimrc.settings, a:opt.key)
+      call remove(st.vimrc.settings, a:opt.key)
+      call s:save()
+    endif
+    let st.message = 'Set ' . s:short(a:opt.key) . ' = ' . s:repr(a:opt, a:value)
+    call s:changed(a:opt, a:value)
+    return
+  endif
   let line = tuner#vimrc#line(a:opt.key, a:value, a:opt.type)
   let st.vimrc.settings[a:opt.key] = line
   if s:save()
     let st.message = 'Saved: ' . line
   endif
+  call s:changed(a:opt, a:value)
+endfunction
+
+" Call the on_change function of a registered option. What it returns, if
+" it is a non-empty string, is shown as the message.
+function! s:changed(opt, value) abort
+  if get(a:opt, 'on_change', '') ==# ''
+    return
+  endif
+  try
+    let msg = call(a:opt.on_change, [a:opt.key, a:value])
+    if type(msg) == type('') && msg !=# ''
+      let s:st.message = msg
+    endif
+  catch
+    let s:st.message = 'Error: ' . substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', '')
+  endtry
 endfunction
 
 function! s:reset(opt) abort
@@ -594,6 +621,7 @@ function! s:reset(opt) abort
   if s:save()
     let st.message = 'Reset ' . s:short(a:opt.key) . ' to its default value'
   endif
+  call s:changed(a:opt, a:opt.has_default ? a:opt.default : '')
 endfunction
 
 function! s:step(opt, delta) abort

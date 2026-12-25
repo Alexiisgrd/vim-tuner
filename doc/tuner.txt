@@ -167,8 +167,15 @@ tuner#register({plugin}, {spec})
             name          the variable, "g:foo_size" or "foo_size"
             type          "bool", "number", "string", "choice" or "expr"
             default       the default value
-            choices       for "choice": the list of possible values
+            choices       for "choice": the list of possible values, or
+                          the name of a function that returns it
             description   what the option does
+            on_change     optional: the name of a function called after
+                          each change, with the variable name ("g:foo_size")
+                          and the new value; a string it returns is shown
+            save          optional: 0 when the plugin saves the value
+                          itself (in on_change); Tuner then writes nothing
+                          in its block of the vimrc. Default: 1
 
 Example, in plugin/foo.vim: >
 

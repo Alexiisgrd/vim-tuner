@@ -271,6 +271,14 @@ function! s:registered(name) abort
           \ 'default': get(o, 'default', '')}, o)
     let item.key = item.name =~# '^g:' ? item.name : 'g:' . item.name
     call remove(item, 'name')
+    " 'choices' may be the name of a function that returns the list.
+    if has_key(item, 'choices') && type(item.choices) == type('')
+      try
+        let item.choices = call(item.choices, [])
+      catch
+        let item.choices = []
+      endtry
+    endif
     call add(res, item)
   endfor
   return res

@@ -196,7 +196,11 @@ silent! call tuner#register('vim-foo', {
       \ ]})
 ```
 
-Types: `bool`, `number`, `string`, `choice`, `expr`. See
+Types: `bool`, `number`, `string`, `choice`, `expr`. `choices` can also be
+the name of a function that returns the list. Two optional keys let a
+plugin keep control of its settings: `on_change`, a function called after
+each change, and `save: 0`, for a plugin that saves the value itself
+([vim-swatch](https://github.com/Alexiisgrd/vim-swatch) does both). See
 `:help tuner-register`.
 
 ## Configuration
