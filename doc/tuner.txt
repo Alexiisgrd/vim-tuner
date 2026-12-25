@@ -89,7 +89,8 @@ the search.
 In the list of options:
   <Space>                 on/off, or next choice
   + -                     add or remove 1 to a number, next or previous choice
-  <CR> e                  type a new value on the command line
+  <CR> e                  type a new value on the command line, or, for
+                          an option with choices, show all the choices
   r                       reset the option to its default value
   h <Left> <BS>           go back to the list of plugins
 
@@ -97,6 +98,9 @@ The kind of value decides what <CR> asks for:
   number      a number, such as 12
   string      plain text, without quotes
   expr        a Vim expression, such as ['.git', 'build'] or {'a': 1}
+  choice      the list of all the choices, "(*)" marks the current one:
+              <Up> <Down> (or j k) to move, <CR> to choose, <Esc> to go
+              back without a change
 
 ==============================================================================
 4. WHAT IS SAVED IN THE VIMRC                                    *tuner-vimrc*

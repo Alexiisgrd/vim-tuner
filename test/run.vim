@@ -213,6 +213,15 @@ function! Test_interactive() abort
   Tuner vim-alpha
   call assert_equal('fast', g:alpha_mode)
   call assert_equal(['g:alpha_mode', 'fast'], g:changes[-1])
+  " <CR> on a choice: the list of the choices, arrows and <CR> to choose...
+  call feedkeys("jj\<CR>\<Down>\<Down>\<CR>q", 't')
+  Tuner vim-alpha
+  call assert_equal('turbo', g:alpha_mode)
+  " ... <Esc> to leave it without a change.
+  call feedkeys("jj\<CR>\<Up>\<Esc>q", 't')
+  Tuner vim-alpha
+  call assert_equal('turbo', g:alpha_mode)
+  call assert_equal(1, tabpagenr('$'))
   unlet g:tuner_registry g:changes
 endfunction
 

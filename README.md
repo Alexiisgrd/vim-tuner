@@ -121,7 +121,7 @@ Keys in the menu:
 | Key                     | Plugins list                  | Options list                     |
 | ----------------------- | ----------------------------- | -------------------------------- |
 | `j` `k` `<Down>` `<Up>` | move                          | move                             |
-| `<CR>`                  | show the options of the plugin | type a new value                |
+| `<CR>`                  | show the options of the plugin | type a new value, or pick from the list of choices |
 | `<Space>`               | enable / disable (Pathogen)   | on/off, or next choice           |
 | `+` `-`                 |                               | change a number or a choice      |
 | `r`                     | reset all its saved options   | reset the option                 |
@@ -133,6 +133,11 @@ Keys in the menu:
 
 In the list of options, a `*` marks the options saved in your vimrc, and
 default values are dimmed.
+
+**Pick from a list**: for an option with choices, `<CR>` shows them all;
+choose with `<Up>` `<Down>` and `<CR>`, or leave with `<Esc>`.
+
+![choices](assets/choices.png)
 
 **Search an option in every plugin**: in the list of plugins, `/` also looks
 for the options of all your plugins by name. Type `/height` and every

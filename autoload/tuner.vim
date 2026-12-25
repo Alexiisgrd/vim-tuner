@@ -323,6 +323,13 @@ endfunction
 
 " One row of the list: [text, [[group, byte start, byte len], ...]]
 function! s:row(item, width) abort
+  if has_key(a:item, 'choice')
+    " In the list of the choices of an option.
+    let cur = a:item.current
+    let text = (cur ? '(*) ' : '( ) ') . s:repr(a:item.opt, a:item.choice)
+    return [text, [[cur ? 'TunerOn' : 'TunerOff', 0, 3],
+          \ [cur ? 'TunerValue' : 'TunerDefault', 4, strlen(text) - 4]]]
+  endif
   if !has_key(a:item, 'key')
     let on = s:enabled(a:item)
     let state = on ? '[x]' : '[ ]'
@@ -358,6 +365,12 @@ function! s:details(width) abort
     return [st.filter ==# '' ? '' : 'Nothing matches "' . st.filter . '".', '', '']
   endif
   let item = st.items[st.sel]
+  if has_key(item, 'choice')
+    let opt = item.opt
+    let desc = opt.description ==# '' ? '(no description)' : opt.description
+    return s:wrap(desc, a:width, 2) + [s:cut((opt.key =~# '^&' ? 'set ' . s:short(opt.key)
+          \ : opt.key) . (opt.has_default ? '   default: ' . s:repr(opt, opt.default) : ''), a:width)]
+  endif
   if !has_key(item, 'key')
     if item.manager ==# 'vim'
       return ['The options of Vim itself, saved as "set" lines.', '', '']
@@ -389,6 +402,8 @@ function! s:hints() abort
   let item = empty(s:st.items) ? {} : s:st.items[s:st.sel]
   if s:st.filtering
     return ' <CR> done  <Esc> clear '
+  elseif s:st.level ==# 'choices'
+    return ' <Up>/<Down> move  <CR> choose  <Esc> cancel '
   elseif s:st.level ==# 'plugins' && has_key(item, 'key')
     return ' <Space> toggle  +/- change  <CR> go to  r reset  ? help '
   elseif s:st.level ==# 'plugins'
@@ -423,13 +438,19 @@ function! s:render() abort
   let st.offset = max([0, min([st.offset, len(st.items) - g.rows])])
 
   " Build the box. hls: [group, box line, byte col, len]
-  let title = st.level ==# 'plugins' ? ' Tuner ' : ' Tuner: ' . st.plugin.name . ' '
-  let level = st.level ==# 'plugins' ? ' PLUGINS ' : ' OPTIONS '
+  let title = st.level ==# 'plugins' ? ' Tuner '
+        \ : st.level ==# 'choices' ? ' Tuner: ' . s:short(st.items[0].opt.key) . ' '
+        \ : ' Tuner: ' . st.plugin.name . ' '
+  let level = st.level ==# 'plugins' ? ' PLUGINS ' : st.level ==# 'choices' ? ' CHOICES ' : ' OPTIONS '
   let box = [s:border(title, level, g.w)]
   let hls = [['TunerTitle', 0, 2, strlen(title)],
         \ ['TunerLevel', 0, g.w - 2 - strlen(level), strlen(level)]]
 
-  if st.filtering || st.filter !=# ''
+  if st.level ==# 'choices'
+    let ftext = 'Choose a value for ' . st.items[0].opt.key . ':'
+    call add(box, '| ' . s:fit(ftext, inner) . ' |')
+    call add(hls, ['TunerHint', 1, 2, strlen(ftext)])
+  elseif st.filtering || st.filter !=# ''
     let ftext = '/ ' . st.filter
     call add(box, '| ' . s:fit(ftext, inner) . ' |')
     call add(hls, ['TunerFilter', 1, 2, 1])
@@ -643,7 +664,9 @@ endfunction
 " Ask for a new value on the command line.
 function! s:edit(opt) abort
   let st = s:st
-  if a:opt.type ==# 'bool' || a:opt.type ==# 'choice'
+  if a:opt.type ==# 'choice' && !empty(get(a:opt, 'choices', []))
+    return s:choose(a:opt)
+  elseif a:opt.type ==# 'bool' || a:opt.type ==# 'choice'
     return s:step(a:opt, 1)
   endif
   let [set, value] = s:value(a:opt)
@@ -681,6 +704,67 @@ function! s:edit(opt) abort
       return
     endtry
     call s:apply(a:opt, v)
+  endif
+endfunction
+
+" Show every choice of an option in the box: move with the arrows (or j k),
+" <CR> chooses, <Esc> (or q, h) goes back without a change.
+function! s:choose(opt) abort
+  let st = s:st
+  let saved = {}
+  for k in ['level', 'items', 'sel', 'offset', 'filter', 'filtering']
+    let saved[k] = st[k]
+  endfor
+  let [set, value] = s:value(a:opt)
+  let st.items = []
+  for c in a:opt.choices
+    call add(st.items, {'choice': c, 'opt': a:opt,
+          \ 'current': type(c) == type(value) && c ==# value})
+  endfor
+  let st.level = 'choices'
+  let st.filter = ''
+  let st.filtering = 0
+  let st.offset = 0
+  let current = filter(range(len(st.items)), 'st.items[v:val].current')
+  let st.sel = empty(current) ? 0 : current[0]
+  let chosen = []
+  while 1
+    call s:render()
+    try
+      let c = getchar()
+    catch /^Vim:Interrupt$/
+      break
+    endtry
+    let key = type(c) == type(0) ? nr2char(c) : c
+    let st.message = ''
+    if has_key(s:down, key)
+      let st.sel = min([st.sel + 1, len(st.items) - 1])
+    elseif has_key(s:up, key)
+      let st.sel = max([st.sel - 1, 0])
+    elseif key ==# 'g' || key ==# "\<Home>"
+      let st.sel = 0
+    elseif key ==# 'G' || key ==# "\<End>"
+      let st.sel = len(st.items) - 1
+    elseif key ==# "\<C-d>" || key ==# "\<PageDown>"
+      let st.sel = min([st.sel + s:geometry().rows, len(st.items) - 1])
+    elseif key ==# "\<C-u>" || key ==# "\<PageUp>"
+      let st.sel = max([st.sel - s:geometry().rows, 0])
+    elseif key ==# "\<CR>" || key ==# ' ' || key ==# 'l' || key ==# "\<Right>"
+      let chosen = [st.items[st.sel].choice]
+      break
+    elseif key ==# "\<Esc>" || key ==# 'q' || key ==# "\<C-c>" || key ==# 'h'
+          \ || key ==# "\<Left>" || key ==# "\<BS>"
+      break
+    endif
+  endwhile
+  for [k, v] in items(saved)
+    let st[k] = v
+  endfor
+  call s:refresh_items()
+  if empty(chosen)
+    let st.message = 'Cancelled'
+  else
+    call s:apply(a:opt, chosen[0])
   endif
 endfunction
 
