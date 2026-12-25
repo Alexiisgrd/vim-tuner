@@ -1,0 +1,882 @@
+" autoload/tuner.vim - set the options of your plugins and of Vim in a menu
+" License: MIT (see LICENSE)
+"
+" Only features available in Vim 8.0.0000 are used here. Vim 8.0 has no
+" popup window: the menu is drawn with ASCII characters in a temporary tab
+" page, over a dimmed copy of the current window.
+
+let s:save_cpo = &cpo
+set cpo&vim
+
+let s:bufname = '[Tuner]'
+let s:st = {}
+let s:cache = {}
+
+function! s:opt(name, default) abort
+  return get(g:, 'tuner_' . a:name, a:default)
+endfunction
+
+" ------------------------------------------------------------- public API
+
+" Declare the options of a plugin, for a better menu than the one guessed
+" from its help file. See :help tuner-register.
+function! tuner#register(plugin, spec) abort
+  if !exists('g:tuner_registry')
+    let g:tuner_registry = {}
+  endif
+  let g:tuner_registry[a:plugin] = a:spec
+  if has_key(s:cache, a:plugin)
+    call remove(s:cache, a:plugin)
+  endif
+endfunction
+
+function! tuner#complete(lead, line, pos) abort
+  let names = ['vim'] + map(tuner#scan#plugins(), 'v:val.name')
+  return filter(names, 'stridx(v:val, a:lead) == 0')
+endfunction
+
+" ----------------------------------------------------------------- model
+
+function! s:plugins() abort
+  let res = [{'name': 'vim', 'path': '', 'manager': 'vim', 'loaded': 1,
+        \ 'summary': 'The options of Vim itself.'}]
+  for p in tuner#scan#plugins()
+    let p.summary = tuner#scan#summary(p)
+    call add(res, p)
+  endfor
+  return res
+endfunction
+
+function! s:options(plugin) abort
+  if a:plugin.manager ==# 'vim'
+    return tuner#vimopts#list()
+  endif
+  if !has_key(s:cache, a:plugin.name)
+    let s:cache[a:plugin.name] = tuner#scan#options(a:plugin)
+  endif
+  return s:cache[a:plugin.name]
+endfunction
+
+" Will the plugin be loaded the next time Vim starts?
+function! s:enabled(plugin) abort
+  if a:plugin.manager ==# 'pathogen'
+    return index(s:st.vimrc.disabled, a:plugin.name) < 0
+  endif
+  return a:plugin.manager !=# 'opt' || a:plugin.loaded
+endfunction
+
+" [is set, value] of an option, in the window the menu was opened from.
+function! s:value(opt) abort
+  if a:opt.key =~# '^&'
+    let name = a:opt.key[1 :]
+    if has_key(s:st.options, name)
+      return [1, s:st.options[name]]
+    endif
+    return [1, gettabwinvar(s:st.orig_tab, s:st.orig_winnr, a:opt.key)]
+  endif
+  if exists(a:opt.key)
+    return [1, eval(a:opt.key)]
+  endif
+  return [0, a:opt.has_default ? a:opt.default : '']
+endfunction
+
+function! s:repr(opt, value) abort
+  if a:opt.type ==# 'bool'
+    return a:value ? 'on' : 'off'
+  elseif type(a:value) == type('') && a:opt.key =~# '^&'
+    return a:value ==# '' ? '""' : a:value
+  endif
+  return string(a:value)
+endfunction
+
+function! s:short(key) abort
+  return substitute(a:key, '^g:\|^&', '', '')
+endfunction
+
+" ------------------------------------------------------------ text helpers
+
+" Split {str} after {n} screen cells: [head, tail]. A wide character that
+" does not fit is replaced by spaces so that columns stay aligned.
+function! s:split_at(str, n) abort
+  if a:str !~# '[^\x20-\x7e]'
+    return [strpart(a:str, 0, a:n), strpart(a:str, a:n)]
+  endif
+  let head = ''
+  let width = 0
+  let chars = split(a:str, '\zs')
+  let i = 0
+  while i < len(chars)
+    let cw = strdisplaywidth(chars[i], width)
+    if width + cw > a:n
+      break
+    endif
+    let head .= chars[i]
+    let width += cw
+    let i += 1
+  endwhile
+  let tail = join(chars[i :], '')
+  if width < a:n && i < len(chars)
+    let cw = strdisplaywidth(chars[i], width)
+    let tail = repeat(' ', width + cw - a:n) . join(chars[i + 1 :], '')
+  endif
+  return [head, tail]
+endfunction
+
+" {str} cut or padded with spaces to exactly {n} screen cells.
+function! s:fit(str, n) abort
+  let head = s:split_at(a:str, a:n)[0]
+  return head . repeat(' ', a:n - strdisplaywidth(head))
+endfunction
+
+" {str} cut to {n} cells, ending with '..' when it was too long.
+function! s:cut(str, n) abort
+  if strdisplaywidth(a:str) <= a:n
+    return a:str
+  endif
+  return s:split_at(a:str, a:n - 2)[0] . '..'
+endfunction
+
+" Wrap {text} into exactly {n} lines of at most {width} cells.
+function! s:wrap(text, width, n) abort
+  let lines = []
+  let rest = a:text
+  while len(lines) < a:n
+    if strdisplaywidth(rest) <= a:width
+      call add(lines, rest)
+      let rest = ''
+      continue
+    endif
+    let head = s:split_at(rest, a:width)[0]
+    let cut = match(head, '.*\zs\s')
+    if cut > 0
+      let head = strpart(head, 0, cut)
+    endif
+    if len(lines) == a:n - 1
+      let head = s:cut(rest, a:width)
+    endif
+    call add(lines, head)
+    let rest = substitute(strpart(rest, strlen(head)), '^\s\+', '', '')
+  endwhile
+  return lines
+endfunction
+
+" A border line: +- left ------ right -+
+function! s:border(left, right, w) abort
+  let left = a:left
+  let right = a:right
+  if strlen(left) + strlen(right) > a:w - 4
+    let right = ''
+  endif
+  if strlen(left) > a:w - 4
+    let left = strpart(left, 0, a:w - 4)
+  endif
+  return '+-' . left . repeat('-', a:w - 4 - strlen(left) - strlen(right))
+        \ . right . '-+'
+endfunction
+
+" ------------------------------------------------------------------ window
+"
+" The menu opens a temporary tab page (no tab line, no status line) and
+" draws a box in the middle of it. Closing the menu wipes the tab page and
+" restores the options changed for that.
+
+function! s:highlights() abort
+  highlight default link TunerBackground Comment
+  highlight default link TunerBorder     Normal
+  highlight default link TunerTitle      Title
+  highlight default link TunerLevel      Search
+  highlight default link TunerFilter     Question
+  highlight default link TunerSelected   Visual
+  highlight default link TunerOn         Type
+  highlight default link TunerOff        Comment
+  highlight default link TunerCount      Number
+  highlight default link TunerSummary    Comment
+  highlight default link TunerDots       Comment
+  highlight default link TunerSaved      WarningMsg
+  highlight default link TunerValue      Constant
+  highlight default link TunerDefault    Comment
+  highlight default link TunerDetail     Comment
+  highlight default link TunerMessage    WarningMsg
+  highlight default link TunerHint       Comment
+  highlight default TunerCursor term=reverse cterm=reverse gui=reverse
+endfunction
+
+function! s:background() abort
+  if !s:opt('background', 1)
+    return []
+  endif
+  let first = line('w0')
+  let lines = getline(first, first + &lines)
+  let ts = repeat(' ', &tabstop)
+  return map(lines, 'substitute(v:val, "\t", ts, "g")')
+endfunction
+
+let s:saved_options = ['showtabline', 'laststatus', 'ruler', 'showcmd']
+
+function! s:open_window() abort
+  let s:st.options = {}
+  for name in s:saved_options
+    let s:st.options[name] = eval('&' . name)
+  endfor
+  noautocmd keepalt tabnew
+  set showtabline=0 laststatus=0 noruler noshowcmd
+  if !has('gui_running')
+    let s:st.t_ve = &t_ve
+    let &t_ve = ''
+  endif
+  setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted
+  setlocal nowrap nonumber nolist nospell nofoldenable
+  setlocal nocursorline nocursorcolumn foldcolumn=0 nomodifiable
+  if exists('+relativenumber')
+    setlocal norelativenumber
+  endif
+  if exists('+colorcolumn')
+    setlocal colorcolumn=
+  endif
+  if exists('+signcolumn')
+    setlocal signcolumn=no
+  endif
+  if exists('+conceallevel')
+    setlocal conceallevel=0
+  endif
+  silent! execute 'file ' . fnameescape(s:bufname)
+  setlocal filetype=tuner
+  syntax clear
+  let s:st.bufnr = bufnr('%')
+endfunction
+
+function! s:close_window() abort
+  if has_key(s:st, 'bufnr') && bufexists(s:st.bufnr)
+    execute 'noautocmd silent! bwipeout! ' . s:st.bufnr
+  endif
+  call win_gotoid(s:st.orig_win)
+  for [name, value] in items(get(s:st, 'options', {}))
+    execute 'let &' . name . ' = value'
+  endfor
+  if has_key(s:st, 't_ve')
+    let &t_ve = s:st.t_ve
+  endif
+  silent! execute s:st.winrest
+  redraw
+  echo ''
+endfunction
+
+function! s:geometry() abort
+  let sl = &lines - &cmdheight
+  let cols = &columns
+  let w = cols < 44 ? cols : min([cols - 4, max([70, cols * 3 / 4])])
+  let rows = max([3, min([s:opt('height', 12), sl - 9])])
+  return {'sl': sl, 'w': w, 'rows': rows,
+        \ 'top': max([0, (sl - rows - 9) / 2]), 'left': max([0, (cols - w) / 2])}
+endfunction
+
+" ------------------------------------------------------------------ items
+
+function! s:matches(item) abort
+  if s:st.filter ==# ''
+    return 1
+  endif
+  let hay = tolower(s:name(a:item) . ' ' . (has_key(a:item, 'key')
+        \ ? a:item.description : a:item.summary))
+  return stridx(hay, tolower(s:st.filter)) >= 0
+endfunction
+
+function! s:name(item) abort
+  return has_key(a:item, 'key') ? s:short(a:item.key) : a:item.name
+endfunction
+
+" The items that match the filter; names that start with it come first.
+function! s:refresh_items() abort
+  let st = s:st
+  let all = st.level ==# 'plugins' ? st.plugins : s:options(st.plugin)
+  let st.items = filter(copy(all), 's:matches(v:val)')
+  if st.filter !=# ''
+    let f = tolower(st.filter)
+    let st.items = filter(copy(st.items), 'stridx(tolower(s:name(v:val)), f) == 0')
+          \ + filter(copy(st.items), 'stridx(tolower(s:name(v:val)), f) != 0')
+  endif
+  let st.sel = max([0, min([st.sel, len(st.items) - 1])])
+endfunction
+
+" One row of the list: [text, [[group, byte start, byte len], ...]]
+function! s:row(item, width) abort
+  if s:st.level ==# 'plugins'
+    let on = s:enabled(a:item)
+    let state = on ? '[x]' : '[ ]'
+    let n = a:item.manager ==# 'vim' || has_key(s:cache, a:item.name)
+          \ ? len(s:options(a:item)) : -1
+    let name = s:fit(s:cut(a:item.name, 22), 22)
+    let num = n < 0 ? '   ' : printf('%3d', n)
+    let text = state . ' ' . name . ' ' . num . '  ' . a:item.summary
+    return [text, [[on ? 'TunerOn' : 'TunerOff', 0, 3],
+          \ ['TunerCount', 27, 3], ['TunerSummary', 32, strlen(text) - 32]]]
+  endif
+  let [set, value] = s:value(a:item)
+  let saved = has_key(s:st.vimrc.settings, a:item.key)
+  let namew = min([34, a:width / 2])
+  let name = s:cut(s:short(a:item.key), namew - 1)
+  let dots = ' ' . repeat('.', namew - strdisplaywidth(name) - 1) . ' '
+  let val = set || a:item.has_default ? s:repr(a:item, value) : '(not set)'
+  let text = (saved ? '*' : ' ') . ' ' . name . dots . val
+  let vstart = 2 + strlen(name) + strlen(dots)
+  let default = !saved && (!set || (a:item.has_default
+        \ && type(value) == type(a:item.default) && value ==# a:item.default))
+  return [text, [['TunerSaved', 0, saved], ['TunerDots', 2 + strlen(name), strlen(dots)],
+        \ [default ? 'TunerDefault' : 'TunerValue', vstart, strlen(text) - vstart]]]
+endfunction
+
+" The three lines of details about the selected item.
+function! s:details(width) abort
+  let st = s:st
+  if empty(st.items)
+    return [st.filter ==# '' ? '' : 'Nothing matches "' . st.filter . '".', '', '']
+  endif
+  let item = st.items[st.sel]
+  if st.level ==# 'plugins'
+    if item.manager ==# 'vim'
+      return ['The options of Vim itself, saved as "set" lines.', '', '']
+    endif
+    let where = {'pathogen': 'Pathogen bundle', 'pack': 'Vim package (start)',
+          \ 'opt': 'Vim package (opt)', 'rtp': 'in ''runtimepath'''}[item.manager]
+    let state = s:enabled(item) ? 'enabled' : 'disabled'
+    if s:enabled(item) != item.loaded
+      let state .= ' when Vim restarts (now ' . (item.loaded ? 'loaded' : 'not loaded') . ')'
+    endif
+    return [s:cut(item.summary ==# '' ? '(no help file)' : item.summary, a:width),
+          \ s:cut(fnamemodify(item.path, ':~'), a:width),
+          \ s:cut(where . ', ' . state, a:width)]
+  endif
+  let desc = item.description ==# '' ? '(no description)' : item.description
+  let lines = s:wrap(desc, a:width, 2)
+  let info = (item.key =~# '^&' ? 'set ' . s:short(item.key) : item.key)
+        \ . '   type: ' . item.type
+  if item.has_default
+    let info .= '   default: ' . s:repr(item, item.default)
+  endif
+  if has_key(item, 'choices')
+    let info .= '   choices: ' . join(map(copy(item.choices), 's:repr(item, v:val)'), ' ')
+  endif
+  return lines + [s:cut(info, a:width)]
+endfunction
+
+function! s:hints() abort
+  if s:st.filtering
+    return ' <CR> done  <Esc> clear '
+  elseif s:st.level ==# 'plugins'
+    return ' <CR> open  <Space> on/off  ? help  / filter  q quit '
+  endif
+  return ' <Space> toggle  +/- change  <CR> edit  r reset  ? help  h back '
+endfunction
+
+" ----------------------------------------------------------------- render
+
+" Add highlight {group} at [[lnum, col, len], ...], 8 positions per call
+" (the maximum of matchaddpos() in Vim 8.0).
+function! s:hl(group, positions, priority) abort
+  let pos = filter(copy(a:positions), 'len(v:val) == 1 || v:val[2] > 0')
+  let i = 0
+  while i < len(pos)
+    call matchaddpos(a:group, pos[i : i + 7], a:priority)
+    let i += 8
+  endwhile
+endfunction
+
+function! s:render() abort
+  let st = s:st
+  call s:highlights()
+  let g = s:geometry()
+  let inner = g.w - 4
+  if st.sel < st.offset
+    let st.offset = st.sel
+  elseif st.sel >= st.offset + g.rows
+    let st.offset = st.sel - g.rows + 1
+  endif
+  let st.offset = max([0, min([st.offset, len(st.items) - g.rows])])
+
+  " Build the box. hls: [group, box line, byte col, len]
+  let title = st.level ==# 'plugins' ? ' Tuner ' : ' Tuner: ' . st.plugin.name . ' '
+  let level = st.level ==# 'plugins' ? ' PLUGINS ' : ' OPTIONS '
+  let box = [s:border(title, level, g.w)]
+  let hls = [['TunerTitle', 0, 2, strlen(title)],
+        \ ['TunerLevel', 0, g.w - 2 - strlen(level), strlen(level)]]
+
+  if st.filtering || st.filter !=# ''
+    let ftext = '/ ' . st.filter
+    call add(box, '| ' . s:fit(ftext, inner) . ' |')
+    call add(hls, ['TunerFilter', 1, 2, 1])
+  else
+    call add(box, '| ' . s:fit('/ to filter', inner) . ' |')
+    call add(hls, ['TunerHint', 1, 2, 11])
+  endif
+  call add(box, '+' . repeat('-', g.w - 2) . '+')
+
+  for i in range(g.rows)
+    let idx = st.offset + i
+    let text = ''
+    if idx < len(st.items)
+      let [text, parts] = s:row(st.items[idx], inner)
+      let text = s:fit(text, inner)
+      for [group, start, len] in parts
+        call add(hls, [group, len(box), 2 + start, min([len, strlen(text) - start])])
+      endfor
+      if idx == st.sel
+        call add(hls, ['TunerSelected', len(box), 1, strlen(text) + 2])
+      endif
+    endif
+    call add(box, '| ' . s:fit(text, inner) . ' |')
+  endfor
+  call add(box, '+' . repeat('-', g.w - 2) . '+')
+  for line in s:details(inner)
+    call add(hls, ['TunerDetail', len(box), 2, strlen(s:fit(line, inner))])
+    call add(box, '| ' . s:fit(line, inner) . ' |')
+  endfor
+
+  if st.message !=# ''
+    let left = ' ' . s:cut(st.message, g.w - 8) . ' '
+    call add(box, s:border(left, '', g.w))
+    call add(hls, ['TunerMessage', len(box) - 1, 2, strlen(left)])
+  else
+    let left = ' ' . (empty(st.items) ? 0 : st.sel + 1) . '/' . len(st.items) . ' '
+    let hints = s:hints()
+    if strlen(left) + strlen(hints) + 4 > g.w
+      let hints = ' ? help  q quit '
+    endif
+    call add(box, s:border(left, hints, g.w))
+  endif
+
+  " Draw the box over the background.
+  let lines = st.bg[0 : g.sl - 1]
+  while len(lines) < g.sl
+    call add(lines, '')
+  endwhile
+  let cols = []
+  for i in range(len(box))
+    let row = g.top + i
+    if row >= g.sl
+      break
+    endif
+    let [head, tail] = s:split_at(lines[row], g.left + g.w)
+    let left = s:fit(head, g.left)
+    let lines[row] = left . box[i] . s:split_at(tail, 0)[1]
+    call add(cols, strlen(left) + 1)
+  endfor
+  setlocal modifiable
+  call setline(1, lines)
+  silent! execute (len(lines) + 1) . ',$delete _'
+  setlocal nomodifiable
+
+  " Highlights.
+  call clearmatches()
+  let bg = []
+  let border = []
+  for lnum in range(1, len(lines))
+    let i = lnum - 1 - g.top
+    if i >= 0 && i < len(cols)
+      call add(bg, [lnum, 1, cols[i] - 1])
+      call add(bg, [lnum, cols[i] + strlen(box[i]), 9999])
+      if box[i] =~# '^+'
+        call add(border, [lnum, cols[i], strlen(box[i])])
+      else
+        call add(border, [lnum, cols[i], 1])
+        call add(border, [lnum, cols[i] + strlen(box[i]) - 1, 1])
+      endif
+    elseif lines[lnum - 1] !=# ''
+      call add(bg, [lnum])
+    endif
+  endfor
+  call s:hl('TunerBackground', bg, 10)
+  call s:hl('TunerBorder', border, 10)
+  let prio = {'TunerSelected': 13}
+  for [group, i, col, len] in hls
+    if i < len(cols)
+      call s:hl(group, [[g.top + i + 1, cols[i] + col, len]], get(prio, group, 12))
+    endif
+  endfor
+  if st.filtering && len(cols) > 1
+    let col = cols[1] + 4 + strlen(st.filter)
+    call s:hl('TunerCursor', [[g.top + 2, col, 1]], 14)
+    call cursor(g.top + 2, col)
+  elseif len(cols) > 3 + st.sel - st.offset
+    call cursor(g.top + 4 + st.sel - st.offset, cols[0] + 2)
+  endif
+  redraw
+endfunction
+
+" ---------------------------------------------------------------- actions
+
+function! s:save() abort
+  let err = tuner#vimrc#write(s:st.vimrc.settings, s:st.vimrc.disabled)
+  if err !=# ''
+    let s:st.message = 'Error: ' . err
+    return 0
+  endif
+  return 1
+endfunction
+
+" Set an option (in the current Vim and in the vimrc).
+function! s:apply(opt, value) abort
+  let st = s:st
+  try
+    if a:opt.key =~# '^&'
+      let name = a:opt.key[1 :]
+      if has_key(st.options, name)
+        let st.options[name] = a:value
+      else
+        call settabwinvar(st.orig_tab, st.orig_winnr, a:opt.key, a:value)
+        execute 'let &g:' . name . ' = a:value'
+      endif
+    else
+      execute 'let ' . a:opt.key . ' = a:value'
+    endif
+  catch
+    let st.message = 'Error: ' . substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', '')
+    return
+  endtry
+  let line = tuner#vimrc#line(a:opt.key, a:value, a:opt.type)
+  let st.vimrc.settings[a:opt.key] = line
+  if s:save()
+    let st.message = 'Saved: ' . line
+  endif
+endfunction
+
+function! s:reset(opt) abort
+  let st = s:st
+  if has_key(st.vimrc.settings, a:opt.key)
+    call remove(st.vimrc.settings, a:opt.key)
+  endif
+  try
+    if a:opt.has_default
+      if a:opt.key =~# '^&'
+        let name = a:opt.key[1 :]
+        if has_key(st.options, name)
+          let st.options[name] = a:opt.default
+        else
+          call settabwinvar(st.orig_tab, st.orig_winnr, a:opt.key, a:opt.default)
+          execute 'let &g:' . name . ' = a:opt.default'
+        endif
+      else
+        execute 'let ' . a:opt.key . ' = a:opt.default'
+      endif
+    elseif a:opt.key =~# '^g:' && exists(a:opt.key)
+      execute 'unlet ' . a:opt.key
+    endif
+  catch
+  endtry
+  if s:save()
+    let st.message = 'Reset ' . s:short(a:opt.key) . ' to its default value'
+  endif
+endfunction
+
+function! s:step(opt, delta) abort
+  let [set, value] = s:value(a:opt)
+  if a:opt.type ==# 'bool'
+    call s:apply(a:opt, value ? 0 : 1)
+  elseif a:opt.type ==# 'number'
+    call s:apply(a:opt, (type(value) == type(0) ? value : 0) + a:delta)
+  elseif a:opt.type ==# 'choice'
+    let choices = a:opt.choices
+    let i = index(choices, value)
+    let i = i < 0 ? 0 : (i + a:delta + len(choices)) % len(choices)
+    call s:apply(a:opt, choices[i])
+  else
+    call s:edit(a:opt)
+  endif
+endfunction
+
+" Ask for a new value on the command line.
+function! s:edit(opt) abort
+  let st = s:st
+  if a:opt.type ==# 'bool' || a:opt.type ==# 'choice'
+    return s:step(a:opt, 1)
+  endif
+  let [set, value] = s:value(a:opt)
+  let start = a:opt.type ==# 'expr' ? (set ? string(value) : '')
+        \ : (type(value) == type('') ? value : string(value))
+  let hint = {'number': 'a number', 'string': 'text, no quotes',
+        \ 'expr': 'a Vim expression, e.g. [1, 2] or ''text'''}[a:opt.type]
+  if has_key(st, 't_ve')
+    let &t_ve = st.t_ve
+  endif
+  try
+    let answer = inputdialog(s:short(a:opt.key) . ' (' . hint . '): ', start, "\n")
+  finally
+    if has_key(st, 't_ve')
+      let &t_ve = ''
+    endif
+  endtry
+  if answer ==# "\n"
+    let st.message = 'Cancelled'
+    return
+  endif
+  if a:opt.type ==# 'number'
+    if answer !~# '^\s*-\=\d\+\s*$'
+      let st.message = 'Error: "' . answer . '" is not a number'
+      return
+    endif
+    call s:apply(a:opt, str2nr(answer))
+  elseif a:opt.type ==# 'string'
+    call s:apply(a:opt, answer)
+  else
+    try
+      let v = eval(answer)
+    catch
+      let st.message = 'Error: invalid expression: ' . answer
+      return
+    endtry
+    call s:apply(a:opt, v)
+  endif
+endfunction
+
+function! s:toggle_plugin(plugin) abort
+  let st = s:st
+  let m = a:plugin.manager
+  if m ==# 'vim'
+    let st.message = 'Vim itself cannot be disabled'
+  elseif m ==# 'pack'
+    let st.message = 'Vim package: move it to pack/*/opt/ to disable it'
+  elseif m ==# 'opt'
+    let st.message = 'Optional package: load it with :packadd ' . a:plugin.name
+  elseif m ==# 'rtp'
+    let st.message = 'Loaded by another plugin manager: disable it there'
+  elseif !st.vimrc.pathogen
+    let st.message = 'No "execute pathogen#infect()" line in ' . tuner#vimrc#path()
+  else
+    let i = index(st.vimrc.disabled, a:plugin.name)
+    if i < 0
+      call add(st.vimrc.disabled, a:plugin.name)
+    else
+      call remove(st.vimrc.disabled, i)
+    endif
+    if s:save()
+      let st.message = a:plugin.name . ' will be ' . (i < 0 ? 'disabled' : 'enabled')
+            \ . ' when Vim restarts'
+    endif
+  endif
+endfunction
+
+function! s:reset_plugin(plugin) abort
+  let st = s:st
+  let saved = filter(copy(s:options(a:plugin)), 'has_key(st.vimrc.settings, v:val.key)')
+  if empty(saved)
+    let st.message = a:plugin.name . ' has no saved setting'
+    return
+  endif
+  let st.message = 'Reset the ' . len(saved) . ' saved settings of ' . a:plugin.name . '? (y/n)'
+  call s:render()
+  let c = getchar()
+  let st.message = ''
+  if type(c) == type(0) && nr2char(c) ==? 'y'
+    for opt in saved
+      call s:reset(opt)
+    endfor
+    let st.message = 'Reset ' . len(saved) . ' settings of ' . a:plugin.name
+  endif
+endfunction
+
+" The help for the selected item: {'tag': ..., 'docs': [help files]}, or {}.
+function! s:help_tag(item) abort
+  if has_key(a:item, 'key')
+    if a:item.key =~# '^&'
+      return {'tag': "'" . a:item.key[1 :] . "'", 'docs': []}
+    endif
+    return {'tag': a:item.key, 'docs': glob(s:st.plugin.path . '/doc/*.txt', 1, 1)}
+  elseif a:item.manager ==# 'vim'
+    return {'tag': 'options', 'docs': []}
+  endif
+  let docs = glob(a:item.path . '/doc/*.txt', 1, 1)
+  return empty(docs) ? {} : {'tag': fnamemodify(docs[0], ':t'), 'docs': docs}
+endfunction
+
+" Open the help. When the help tags of the plugin were not generated (or
+" the plugin is disabled), show its help file at the tag instead.
+function! s:open_help(help) abort
+  try
+    execute 'help ' . escape(a:help.tag, ' ')
+    return
+  catch
+  endtry
+  let pat = '\V*' . escape(a:help.tag, '\') . '*'
+  for file in a:help.docs
+    let lnum = match(readfile(file), pat)
+    if lnum >= 0
+      execute 'silent keepalt split ' . fnameescape(file)
+      setlocal filetype=help readonly nomodifiable nobuflisted
+      execute 'normal! ' . (lnum + 1) . 'Gzt'
+      return
+    endif
+  endfor
+  echohl ErrorMsg
+  echomsg 'Tuner: no help for ' . a:help.tag
+  echohl None
+endfunction
+
+function! s:enter(plugin) abort
+  let st = s:st
+  let st.plugin_sel = st.sel
+  let st.level = 'options'
+  let st.plugin = a:plugin
+  let st.filter = ''
+  let st.sel = 0
+  let st.offset = 0
+  call s:refresh_items()
+endfunction
+
+function! s:back() abort
+  let st = s:st
+  let st.level = 'plugins'
+  let st.filter = ''
+  let st.sel = get(st, 'plugin_sel', 0)
+  call s:refresh_items()
+endfunction
+
+" -------------------------------------------------------------- main loop
+
+let s:down = {"j": 1, "\<Down>": 1, "\<C-n>": 1, "\<C-j>": 1}
+let s:up = {"k": 1, "\<Up>": 1, "\<C-p>": 1, "\<C-k>": 1}
+
+" Read keys until the user quits. Return the help to open, or {}.
+function! s:loop() abort
+  let st = s:st
+  while 1
+    call s:render()
+    try
+      let c = getchar()
+    catch /^Vim:Interrupt$/
+      return {}
+    endtry
+    let key = type(c) == type(0) ? nr2char(c) : c
+    let st.message = ''
+    let item = empty(st.items) ? {} : st.items[st.sel]
+
+    if st.filtering
+      if key ==# "\<CR>"
+        let st.filtering = 0
+      elseif key ==# "\<Esc>" || key ==# "\<C-c>"
+        let st.filtering = 0
+        let st.filter = ''
+      elseif key ==# "\<BS>" || key ==# "\<C-h>"
+        let st.filter = substitute(st.filter, '.$', '', '')
+      elseif key ==# "\<C-u>"
+        let st.filter = ''
+      elseif has_key(s:down, key) && key !=# 'j'
+        let st.sel = min([st.sel + 1, len(st.items) - 1])
+        continue
+      elseif has_key(s:up, key) && key !=# 'k'
+        let st.sel = max([st.sel - 1, 0])
+        continue
+      elseif type(c) == type(0) && c >= 32 && c != 127
+        let st.filter .= key
+      endif
+      let st.sel = 0
+      call s:refresh_items()
+      continue
+    endif
+
+    if key ==# 'q' || key ==# "\<C-c>"
+      return {}
+    elseif key ==# "\<Esc>"
+      if st.filter !=# ''
+        let st.filter = ''
+        call s:refresh_items()
+      elseif st.level ==# 'options'
+        call s:back()
+      else
+        return {}
+      endif
+    elseif has_key(s:down, key)
+      let st.sel = min([st.sel + 1, len(st.items) - 1])
+    elseif has_key(s:up, key)
+      let st.sel = max([st.sel - 1, 0])
+    elseif key ==# 'g' || key ==# "\<Home>"
+      let st.sel = 0
+    elseif key ==# 'G' || key ==# "\<End>"
+      let st.sel = max([0, len(st.items) - 1])
+    elseif key ==# "\<C-d>" || key ==# "\<PageDown>"
+      let st.sel = min([st.sel + s:geometry().rows, len(st.items) - 1])
+    elseif key ==# "\<C-u>" || key ==# "\<PageUp>"
+      let st.sel = max([st.sel - s:geometry().rows, 0])
+    elseif key ==# '/'
+      let st.filtering = 1
+    elseif key ==# '?' && !empty(item)
+      let help = s:help_tag(item)
+      if empty(help)
+        let st.message = 'No help file for ' . item.name
+      else
+        return help
+      endif
+    elseif st.level ==# 'plugins'
+      if empty(item)
+        continue
+      elseif key ==# "\<CR>" || key ==# 'l' || key ==# "\<Right>"
+        call s:enter(item)
+      elseif key ==# ' '
+        call s:toggle_plugin(item)
+      elseif key ==# 'r'
+        call s:reset_plugin(item)
+      endif
+    else
+      if key ==# 'h' || key ==# "\<Left>" || key ==# "\<BS>" || key ==# "\<C-h>"
+        call s:back()
+      elseif empty(item)
+        continue
+      elseif key ==# ' '
+        call s:step(item, 1)
+      elseif key ==# '+' || key ==# '='
+        call s:step(item, 1)
+      elseif key ==# '-'
+        call s:step(item, -1)
+      elseif key ==# "\<CR>" || key ==# 'e'
+        call s:edit(item)
+      elseif key ==# 'r'
+        call s:reset(item)
+      endif
+    endif
+  endwhile
+endfunction
+
+" ------------------------------------------------------------------- open
+
+" Open the menu. {name} is a plugin to open directly, or ''.
+function! tuner#open(name) abort
+  if getcmdwintype() !=# ''
+    echohl ErrorMsg | echo 'Tuner: not available in the command-line window' | echohl None
+    return
+  endif
+  let s:st = {
+        \ 'level': 'plugins', 'filter': '', 'filtering': 0, 'message': '',
+        \ 'sel': 0, 'offset': 0, 'items': [],
+        \ 'orig_win': win_getid(), 'orig_tab': tabpagenr(), 'orig_winnr': winnr(),
+        \ 'winrest': winrestcmd(),
+        \ }
+  let s:st.plugins = s:plugins()
+  let s:st.vimrc = tuner#vimrc#read()
+  for p in s:st.plugins
+    call s:options(p)
+  endfor
+  let s:st.bg = s:background()
+  call s:refresh_items()
+  if a:name !=# ''
+    let found = filter(copy(s:st.plugins), 'v:val.name ==# a:name'
+          \ . ' || substitute(v:val.name, ''^vim-\|\.vim$'', "", "g") ==# a:name')
+    if empty(found)
+      echohl ErrorMsg | echo 'Tuner: unknown plugin: ' . a:name | echohl None
+      return
+    endif
+    let s:st.sel = index(s:st.plugins, found[0])
+    call s:enter(found[0])
+  endif
+
+  let help = {}
+  call s:open_window()
+  try
+    let help = s:loop()
+  finally
+    call s:close_window()
+  endtry
+  if !empty(help)
+    call s:open_help(help)
+  endif
+endfunction
+
+let &cpo = s:save_cpo
+unlet s:save_cpo
