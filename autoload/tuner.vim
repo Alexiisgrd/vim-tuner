@@ -199,6 +199,14 @@ function! s:highlights() abort
   highlight default link TunerMessage    WarningMsg
   highlight default link TunerHint       Comment
   highlight default TunerCursor term=reverse cterm=reverse gui=reverse
+  " Over code with its syntax colors (preview), the inside of the box hides
+  " them: the colors of Normal, given explicitly (a link would not do).
+  let cmd = 'highlight TunerBox'
+  for [mode, key] in [['gui', 'guifg'], ['gui', 'guibg'], ['cterm', 'ctermfg'], ['cterm', 'ctermbg']]
+    let v = synIDattr(synIDtrans(hlID('Normal')), key =~# 'fg$' ? 'fg#' : 'bg#', mode)
+    let cmd .= ' ' . key . '=' . (v ==# '' || v ==# '-1' ? 'NONE' : v)
+  endfor
+  execute cmd . ' gui=NONE cterm=NONE term=NONE'
 endfunction
 
 function! s:background() abort
@@ -214,6 +222,8 @@ endfunction
 let s:saved_options = ['showtabline', 'laststatus', 'ruler', 'showcmd']
 
 function! s:open_window() abort
+  let s:st.syntax = &syntax
+  let s:st.syntax_shown = 0
   let s:st.options = {}
   for name in s:saved_options
     let s:st.options[name] = eval('&' . name)
@@ -402,6 +412,8 @@ function! s:hints() abort
   let item = empty(s:st.items) ? {} : s:st.items[s:st.sel]
   if s:st.filtering
     return ' <CR> done  <Esc> clear '
+  elseif s:st.level ==# 'choices' && get(s:st.items[0].opt, 'preview', 0)
+    return ' <Up>/<Down> move  <CR> apply  <Esc> back '
   elseif s:st.level ==# 'choices'
     return ' <Up>/<Down> move  <CR> choose  <Esc> cancel '
   elseif s:st.level ==# 'plugins' && has_key(item, 'key')
@@ -534,7 +546,26 @@ function! s:render() abort
       call add(bg, [lnum])
     endif
   endfor
-  call s:hl('TunerBackground', bg, 10)
+  " Choosing the value of an option declared with 'preview' (a color theme):
+  " the code keeps its syntax colors, to show the change.
+  let preview = st.level ==# 'choices' && get(st.items[0].opt, 'preview', 0)
+  if preview != st.syntax_shown
+    let st.syntax_shown = preview
+    if preview && st.syntax !=# '' && exists('g:syntax_on')
+      let &l:syntax = st.syntax
+    else
+      setlocal syntax=OFF
+    endif
+  endif
+  if preview
+    let inside = []
+    for i in range(len(cols))
+      call add(inside, [g.top + i + 1, cols[i], strlen(box[i])])
+    endfor
+    call s:hl('TunerBox', inside, 9)
+  else
+    call s:hl('TunerBackground', bg, 10)
+  endif
   call s:hl('TunerBorder', border, 10)
   let prio = {'TunerSelected': 13}
   for [group, i, col, len] in hls
@@ -715,6 +746,13 @@ function! s:choose(opt) abort
   for k in ['level', 'items', 'sel', 'offset', 'filter', 'filtering']
     let saved[k] = st[k]
   endfor
+  if has_key(a:opt, 'choices_func')
+    " Choices given by a function: they may have changed (a new theme).
+    try
+      let a:opt.choices = call(a:opt.choices_func, [])
+    catch
+    endtry
+  endif
   let [set, value] = s:value(a:opt)
   let st.items = []
   for c in a:opt.choices
@@ -728,6 +766,7 @@ function! s:choose(opt) abort
   let current = filter(range(len(st.items)), 'st.items[v:val].current')
   let st.sel = empty(current) ? 0 : current[0]
   let chosen = []
+  let applied = 0
   while 1
     call s:render()
     try
@@ -751,6 +790,15 @@ function! s:choose(opt) abort
       let st.sel = max([st.sel - s:geometry().rows, 0])
     elseif key ==# "\<CR>" || key ==# ' ' || key ==# 'l' || key ==# "\<Right>"
       let chosen = [st.items[st.sel].choice]
+      if get(a:opt, 'preview', 0)
+        " Apply it and stay in the list, to try the next one.
+        call s:apply(a:opt, chosen[0])
+        let applied = 1
+        for item in st.items
+          let item.current = type(item.choice) == type(chosen[0]) && item.choice ==# chosen[0]
+        endfor
+        continue
+      endif
       break
     elseif key ==# "\<Esc>" || key ==# 'q' || key ==# "\<C-c>" || key ==# 'h'
           \ || key ==# "\<Left>" || key ==# "\<BS>"
@@ -761,7 +809,9 @@ function! s:choose(opt) abort
     let st[k] = v
   endfor
   call s:refresh_items()
-  if empty(chosen)
+  if applied
+    " Already applied in the list.
+  elseif empty(chosen)
     let st.message = 'Cancelled'
   else
     call s:apply(a:opt, chosen[0])

@@ -135,7 +135,10 @@ In the list of options, a `*` marks the options saved in your vimrc, and
 default values are dimmed.
 
 **Pick from a list**: for an option with choices, `<CR>` shows them all;
-choose with `<Up>` `<Down>` and `<CR>`, or leave with `<Esc>`.
+choose with `<Up>` `<Down>` and `<CR>`, or leave with `<Esc>`. For a color
+theme (like the ones of [vim-swatch](https://github.com/Alexiisgrd/vim-swatch)),
+`<CR>` applies the theme and stays in the list, with the code behind in its
+new colors: try them one after the other, `<Esc>` when done.
 
 ![choices](assets/choices.png)
 

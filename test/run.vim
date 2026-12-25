@@ -222,6 +222,16 @@ function! Test_interactive() abort
   Tuner vim-alpha
   call assert_equal('turbo', g:alpha_mode)
   call assert_equal(1, tabpagenr('$'))
+  " With 'preview', <CR> applies and stays in the list.
+  call tuner#register('vim-alpha', {'options': [
+        \ {'name': 'alpha_mode', 'type': 'choice', 'choices': 'AlphaModes', 'preview': 1,
+        \  'default': 'fast', 'save': 0, 'on_change': 'AlphaChanged'}]})
+  let g:changes = []
+  call feedkeys("jj\<CR>gg\<CR>\<Down>\<CR>\<Esc>q", 't')
+  Tuner vim-alpha
+  call assert_equal('slow', g:alpha_mode)
+  call assert_equal([['g:alpha_mode', 'fast'], ['g:alpha_mode', 'slow']], g:changes)
+  call assert_equal(1, tabpagenr('$'))
   unlet g:tuner_registry g:changes
 endfunction
 

@@ -100,7 +100,8 @@ The kind of value decides what <CR> asks for:
   expr        a Vim expression, such as ['.git', 'build'] or {'a': 1}
   choice      the list of all the choices, "(*)" marks the current one:
               <Up> <Down> (or j k) to move, <CR> to choose, <Esc> to go
-              back without a change
+              back without a change. For a color theme (an option declared
+              with "preview"), <CR> applies the theme and stays in the list
 
 ==============================================================================
 4. WHAT IS SAVED IN THE VIMRC                                    *tuner-vimrc*
@@ -180,6 +181,11 @@ tuner#register({plugin}, {spec})
             save          optional: 0 when the plugin saves the value
                           itself (in on_change); Tuner then writes nothing
                           in its block of the vimrc. Default: 1
+            preview       optional: 1 for a choice whose effect shows on
+                          the code, such as a color theme. In the list of
+                          the choices, the code behind the box keeps its
+                          colors, and <CR> applies a choice and stays in
+                          the list, to try the next one. Default: 0
 
 Example, in plugin/foo.vim: >
 

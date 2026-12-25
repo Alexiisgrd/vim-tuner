@@ -273,6 +273,7 @@ function! s:registered(name) abort
     call remove(item, 'name')
     " 'choices' may be the name of a function that returns the list.
     if has_key(item, 'choices') && type(item.choices) == type('')
+      let item.choices_func = item.choices
       try
         let item.choices = call(item.choices, [])
       catch
