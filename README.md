@@ -1,0 +1,214 @@
+# vim-tuner
+
+Set the options of your **plugins** and of **Vim** in a menu, without
+digging into help files or editing your vimrc by hand.
+
+Run `:Tuner`: a box opens in the middle of the screen with your plugins.
+Open one, change its options with a few keys: the change applies at once and
+is saved in your vimrc.
+
+![demo](assets/demo.gif)
+
+- **Finds the options by itself**, by reading the help file and the code of
+  each plugin: names, descriptions, default values, kinds of value. Plugin
+  authors can also [declare their options](#for-plugin-authors) for a
+  better menu.
+- **Saves in your vimrc**, inside a clearly marked block, and never touches
+  the rest of the file. A backup copy is made first.
+- **Vim options too**: number, tabstop, background, mouse... under the
+  `vim` entry.
+- **Enable or disable plugins** installed with Pathogen.
+- Works with **every Vim from 8.0.0000 on**. Vim 8.0 has no popup window,
+  so the box is drawn in a temporary tab page; everything is restored when
+  it closes. Tested on Vim 8.0.0000 and on the latest Vim.
+- **Plain ASCII** interface: it looks right on any terminal, even an old one.
+
+## Screenshots
+
+| The plugins | The options of a plugin |
+| --- | --- |
+| ![plugins](assets/plugins.png) | ![options](assets/options.png) |
+
+| The options of Vim | Disabling a plugin (Pathogen) |
+| --- | --- |
+| ![vim options](assets/vim-options.png) | ![disable](assets/disable.png) |
+
+What ends up in the vimrc:
+
+![vimrc](assets/vimrc.png)
+
+Running in Vim 8.0.0000, with the default color scheme:
+
+![vim 8.0](assets/vim80.png)
+
+## Installation
+
+The repository follows the standard plugin layout, so any method works.
+
+### [Pathogen](https://github.com/tpope/vim-pathogen)
+
+```sh
+cd ~/.vim/bundle
+git clone https://github.com/Alexiisgrd/vim-tuner.git
+```
+
+Then run `:Helptags` once to build the help tags.
+
+### Vim 8 native packages
+
+No plugin manager needed (see `:help packages`):
+
+```sh
+mkdir -p ~/.vim/pack/plugins/start
+cd ~/.vim/pack/plugins/start
+git clone https://github.com/Alexiisgrd/vim-tuner.git
+vim -u NONE -c 'helptags vim-tuner/doc' -c q
+```
+
+### [vim-plug](https://github.com/junegunn/vim-plug)
+
+```vim
+Plug 'Alexiisgrd/vim-tuner'
+```
+
+Then `:PlugInstall`.
+
+### [Vundle](https://github.com/VundleVim/Vundle.vim)
+
+```vim
+Plugin 'Alexiisgrd/vim-tuner'
+```
+
+Then `:PluginInstall`.
+
+### [minpac](https://github.com/k-takata/minpac)
+
+```vim
+call minpac#add('Alexiisgrd/vim-tuner')
+```
+
+Then `:call minpac#update()`.
+
+### [dein.vim](https://github.com/Shougo/dein.vim)
+
+```vim
+call dein#add('Alexiisgrd/vim-tuner')
+```
+
+Then `:call dein#install()`.
+
+### Manually
+
+Copy `plugin/`, `autoload/` and `doc/` into `~/.vim/` (or `vimfiles\` on
+Windows), then run `:helptags ~/.vim/doc`.
+
+## Usage
+
+| Command                 | Action                                       |
+| ----------------------- | -------------------------------------------- |
+| `:Tuner`                | open the list of plugins                     |
+| `:Tuner vim-spacefind`  | open the options of a plugin (`<Tab>` completes) |
+| `:Tuner vim`            | open the options of Vim itself               |
+
+There is no default key. To choose one:
+
+```vim
+nmap <Leader>t <Plug>(tuner)
+```
+
+Keys in the menu:
+
+| Key                     | Plugins list                  | Options list                     |
+| ----------------------- | ----------------------------- | -------------------------------- |
+| `j` `k` `<Down>` `<Up>` | move                          | move                             |
+| `<CR>`                  | show the options of the plugin | type a new value                |
+| `<Space>`               | enable / disable (Pathogen)   | on/off, or next choice           |
+| `+` `-`                 |                               | change a number or a choice      |
+| `r`                     | reset all its saved options   | reset the option                 |
+| `?`                     | help of the plugin            | help of the option               |
+| `/`                     | filter                        | filter                           |
+| `<Esc>`                 | close                         | back to the plugins              |
+| `h` `<BS>`              |                               | back to the plugins              |
+| `q`                     | close                         | close                            |
+
+In the list of options, a `*` marks the options saved in your vimrc, and
+default values are dimmed.
+
+## What is saved
+
+Tuner writes into `$MYVIMRC` (usually `~/.vimrc`) and only inside its own
+blocks:
+
+```vim
+" >>> tuner-disabled >>> plugins disabled with :Tuner (vim-tuner)
+let g:pathogen_blacklist = get(g:, 'pathogen_blacklist', []) + ['vim-foo']
+" <<< tuner-disabled <<<
+execute pathogen#infect()
+
+" ... the rest of your vimrc, untouched ...
+
+" >>> tuner >>> settings made with :Tuner, kept up to date by vim-tuner
+set relativenumber
+let g:spacefind_height = 14
+" <<< tuner <<<
+```
+
+The settings go at the end of the file, so they win over earlier lines.
+The disabled plugins go just before the line that starts Pathogen, because
+Pathogen reads that list when it starts: disabling a plugin takes effect the
+next time Vim starts. Before the first change of each Vim session, the vimrc
+is copied to `vimrc.tuner.bak`.
+
+## How options are found
+
+For each plugin, Tuner reads:
+
+1. the options declared with `tuner#register()` (see below);
+2. the help files: every tag such as `*g:foo_size*` is an option, the
+   paragraph after it its description, the value after `Default:` its
+   default value;
+3. the code: every `get(g:, 'foo_size', 10)` adds an option or a default.
+
+From the default value it guesses the kind of value: on/off, number, text,
+or any Vim expression (lists, dictionaries...).
+
+## For plugin authors
+
+Declare your options for a precise menu: kinds of value, choices,
+descriptions. `silent!` keeps your plugin working without Tuner:
+
+```vim
+silent! call tuner#register('vim-foo', {
+      \ 'description': 'Does foo.',
+      \ 'options': [
+      \   {'name': 'foo_size', 'type': 'number', 'default': 10,
+      \    'description': 'Size of the foo window.'},
+      \   {'name': 'foo_side', 'type': 'choice', 'default': 'left',
+      \    'choices': ['left', 'right'], 'description': 'Where it opens.'},
+      \ ]})
+```
+
+Types: `bool`, `number`, `string`, `choice`, `expr`. See
+`:help tuner-register`.
+
+## Configuration
+
+```vim
+let g:tuner_vimrc = '~/.vim/vimrc'   " where to save (default: $MYVIMRC)
+let g:tuner_backup = 0               " no vimrc.tuner.bak copy
+let g:tuner_height = 16              " lines in the list
+let g:tuner_background = 0           " no dimmed text behind the box
+```
+
+All options and highlight groups are described in `:help tuner`.
+
+## Running the tests
+
+```sh
+test/run.sh                 # with the vim in your PATH
+test/run.sh /path/to/vim    # with another Vim, e.g. a Vim 8.0.0000 build
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
