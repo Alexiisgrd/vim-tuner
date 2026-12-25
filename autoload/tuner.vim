@@ -285,22 +285,45 @@ function! s:name(item) abort
   return has_key(a:item, 'key') ? s:short(a:item.key) : a:item.name
 endfunction
 
-" The items that match the filter; names that start with it come first.
+function! s:plugin_named(name) abort
+  for p in s:st.plugins
+    if p.name ==# a:name
+      return p
+    endif
+  endfor
+  return {}
+endfunction
+
+" Items whose name starts with the filter first, then the others.
+function! s:rank(items) abort
+  let f = tolower(s:st.filter)
+  return filter(copy(a:items), 'stridx(tolower(s:name(v:val)), f) == 0')
+        \ + filter(copy(a:items), 'stridx(tolower(s:name(v:val)), f) != 0')
+endfunction
+
+" The items that match the filter. In the list of plugins, the filter also
+" looks for the options of every plugin, by name: they come after the
+" plugins, and can be changed from there.
 function! s:refresh_items() abort
   let st = s:st
-  let all = st.level ==# 'plugins' ? st.plugins : s:options(st.plugin)
-  let st.items = filter(copy(all), 's:matches(v:val)')
-  if st.filter !=# ''
+  if st.level ==# 'options'
+    let st.items = s:rank(filter(copy(s:options(st.plugin)), 's:matches(v:val)'))
+  elseif st.filter ==# ''
+    let st.items = copy(st.plugins)
+  else
     let f = tolower(st.filter)
-    let st.items = filter(copy(st.items), 'stridx(tolower(s:name(v:val)), f) == 0')
-          \ + filter(copy(st.items), 'stridx(tolower(s:name(v:val)), f) != 0')
+    let opts = []
+    for p in st.plugins
+      let opts += filter(copy(s:options(p)), 'stridx(tolower(s:short(v:val.key)), f) >= 0')
+    endfor
+    let st.items = s:rank(filter(copy(st.plugins), 's:matches(v:val)')) + s:rank(opts)
   endif
   let st.sel = max([0, min([st.sel, len(st.items) - 1])])
 endfunction
 
 " One row of the list: [text, [[group, byte start, byte len], ...]]
 function! s:row(item, width) abort
-  if s:st.level ==# 'plugins'
+  if !has_key(a:item, 'key')
     let on = s:enabled(a:item)
     let state = on ? '[x]' : '[ ]'
     let n = a:item.manager ==# 'vim' || has_key(s:cache, a:item.name)
@@ -313,15 +336,18 @@ function! s:row(item, width) abort
   endif
   let [set, value] = s:value(a:item)
   let saved = has_key(s:st.vimrc.settings, a:item.key)
-  let namew = min([34, a:width / 2])
-  let name = s:cut(s:short(a:item.key), namew - 1)
+  " In the list of plugins, an option found by the filter: 'plugin: name'
+  let prefix = s:st.level ==# 'plugins' ? a:item.plugin . ': ' : ''
+  let namew = min([34 + strlen(prefix), a:width / 2 + 8])
+  let name = s:cut(prefix . s:short(a:item.key), namew - 1)
   let dots = ' ' . repeat('.', namew - strdisplaywidth(name) - 1) . ' '
   let val = set || a:item.has_default ? s:repr(a:item, value) : '(not set)'
   let text = (saved ? '*' : ' ') . ' ' . name . dots . val
   let vstart = 2 + strlen(name) + strlen(dots)
   let default = !saved && (!set || (a:item.has_default
         \ && type(value) == type(a:item.default) && value ==# a:item.default))
-  return [text, [['TunerSaved', 0, saved], ['TunerDots', 2 + strlen(name), strlen(dots)],
+  return [text, [['TunerSaved', 0, saved], ['TunerSummary', 2, min([strlen(prefix), strlen(name)])],
+        \ ['TunerDots', 2 + strlen(name), strlen(dots)],
         \ [default ? 'TunerDefault' : 'TunerValue', vstart, strlen(text) - vstart]]]
 endfunction
 
@@ -332,7 +358,7 @@ function! s:details(width) abort
     return [st.filter ==# '' ? '' : 'Nothing matches "' . st.filter . '".', '', '']
   endif
   let item = st.items[st.sel]
-  if st.level ==# 'plugins'
+  if !has_key(item, 'key')
     if item.manager ==# 'vim'
       return ['The options of Vim itself, saved as "set" lines.', '', '']
     endif
@@ -360,8 +386,11 @@ function! s:details(width) abort
 endfunction
 
 function! s:hints() abort
+  let item = empty(s:st.items) ? {} : s:st.items[s:st.sel]
   if s:st.filtering
     return ' <CR> done  <Esc> clear '
+  elseif s:st.level ==# 'plugins' && has_key(item, 'key')
+    return ' <Space> toggle  +/- change  <CR> go to  r reset  ? help '
   elseif s:st.level ==# 'plugins'
     return ' <CR> open  <Space> on/off  ? help  / filter  q quit '
   endif
@@ -679,7 +708,8 @@ function! s:help_tag(item) abort
     if a:item.key =~# '^&'
       return {'tag': "'" . a:item.key[1 :] . "'", 'docs': []}
     endif
-    return {'tag': a:item.key, 'docs': glob(s:st.plugin.path . '/doc/*.txt', 1, 1)}
+    let plugin = s:plugin_named(a:item.plugin)
+    return {'tag': a:item.key, 'docs': glob(get(plugin, 'path', '') . '/doc/*.txt', 1, 1)}
   elseif a:item.manager ==# 'vim'
     return {'tag': 'options', 'docs': []}
   endif
@@ -710,21 +740,28 @@ function! s:open_help(help) abort
   echohl None
 endfunction
 
-function! s:enter(plugin) abort
+" Show the options of {plugin}, with the option {key} selected if given.
+function! s:enter(plugin, ...) abort
   let st = s:st
   let st.plugin_sel = st.sel
+  let st.plugin_filter = st.filter
   let st.level = 'options'
   let st.plugin = a:plugin
   let st.filter = ''
   let st.sel = 0
   let st.offset = 0
   call s:refresh_items()
+  if a:0
+    let keys = map(copy(st.items), 'v:val.key')
+    let st.sel = max([0, index(keys, a:1)])
+  endif
 endfunction
 
+" Back to the list of plugins, as it was (filter included).
 function! s:back() abort
   let st = s:st
   let st.level = 'plugins'
-  let st.filter = ''
+  let st.filter = get(st, 'plugin_filter', '')
   let st.sel = get(st, 'plugin_sel', 0)
   call s:refresh_items()
 endfunction
@@ -803,6 +840,19 @@ function! s:loop() abort
         let st.message = 'No help file for ' . item.name
       else
         return help
+      endif
+    elseif st.level ==# 'plugins' && has_key(item, 'key')
+      " An option found by the filter in the list of plugins.
+      if key ==# "\<CR>" || key ==# 'l' || key ==# "\<Right>"
+        call s:enter(s:plugin_named(item.plugin), item.key)
+      elseif key ==# ' ' || key ==# '+' || key ==# '='
+        call s:step(item, 1)
+      elseif key ==# '-'
+        call s:step(item, -1)
+      elseif key ==# 'e'
+        call s:edit(item)
+      elseif key ==# 'r'
+        call s:reset(item)
       endif
     elseif st.level ==# 'plugins'
       if empty(item)

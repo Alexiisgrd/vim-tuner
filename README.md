@@ -126,13 +126,21 @@ Keys in the menu:
 | `+` `-`                 |                               | change a number or a choice      |
 | `r`                     | reset all its saved options   | reset the option                 |
 | `?`                     | help of the plugin            | help of the option               |
-| `/`                     | filter                        | filter                           |
+| `/`                     | filter, and search the options of every plugin | filter       |
 | `<Esc>`                 | close                         | back to the plugins              |
 | `h` `<BS>`              |                               | back to the plugins              |
 | `q`                     | close                         | close                            |
 
 In the list of options, a `*` marks the options saved in your vimrc, and
 default values are dimmed.
+
+**Search an option in every plugin**: in the list of plugins, `/` also looks
+for the options of all your plugins by name. Type `/height` and every
+option named like `...height...` shows up as `plugin: option`. Change it
+right there with `<Space>`, `+`, `-`, or press `<CR>` to open its plugin with
+the option selected.
+
+![search](assets/search.png)
 
 ## What is saved
 

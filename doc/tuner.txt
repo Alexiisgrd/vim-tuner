@@ -78,6 +78,14 @@ In the list of plugins:
   <Space>                 enable or disable the plugin (Pathogen only)
   r                       reset all the saved options of the plugin
 
+                                                                *tuner-search*
+In the list of plugins, the filter also looks for the options of every
+plugin, by name: "/height" lists the plugins whose name contains "height",
+then every option named like "...height..." as "plugin: option". On such a
+line, <Space> + - e r change the option right there, and <CR> opens its
+plugin with the option selected. <Esc> or h in that plugin comes back to
+the search.
+
 In the list of options:
   <Space>                 on/off, or next choice
   + -                     add or remove 1 to a number, next or previous choice

@@ -178,6 +178,17 @@ function! Test_interactive() abort
   call assert_equal(2, index(readfile(g:tuner_vimrc),
         \ 'let g:pathogen_blacklist = get(g:, ''pathogen_blacklist'', []) + [''vim-alpha'']'))
 
+  " From the list of plugins, the filter finds an option of any plugin:
+  " change it from there...
+  call feedkeys("/alpha_si\<CR>+q", 't')
+  Tuner
+  call assert_equal(12, g:alpha_size)
+  " ... or jump to it in its plugin (<CR>), then reset it there.
+  call feedkeys("/alpha_mo\<CR>\<CR>rq", 't')
+  Tuner
+  call assert_equal('fast', g:alpha_mode)
+  call assert_equal(-1, index(readfile(g:tuner_vimrc), 'let g:alpha_mode = ''slow'''))
+
   " Vim options, found with the filter: tabstop, number, laststatus.
   call feedkeys("/tabstop\<CR>+\<Esc>/number\<CR> \<Esc>/laststatus\<CR>+q", 't')
   Tuner vim
