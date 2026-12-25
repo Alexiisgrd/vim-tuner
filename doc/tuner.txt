@@ -1,0 +1,224 @@
+*tuner.txt*  Set the options of your plugins and of Vim in a menu.
+
+Author:  Alexiisgrd
+License: MIT (see the LICENSE file)
+Requires: Vim 8.0 or later
+
+==============================================================================
+CONTENTS                                                      *tuner-contents*
+
+  1. Introduction ............................ |tuner-intro|
+  2. Usage ................................... |tuner-usage|
+  3. Keys in the menu ........................ |tuner-keys|
+  4. What is saved in the vimrc .............. |tuner-vimrc|
+  5. How options are found ................... |tuner-detection|
+  6. Declaring the options of a plugin ....... |tuner-register|
+  7. Options ................................. |tuner-options|
+  8. Highlight groups ........................ |tuner-highlight|
+
+==============================================================================
+1. INTRODUCTION                                                  *tuner-intro*
+
+Run |:Tuner|: a box opens in the middle of the screen with the list of your
+plugins. Open one to see its options and their values, change them with a
+few keys: the change applies at once and is saved in your vimrc.
+
+The first entry, "vim", holds common options of Vim itself (number,
+tabstop, background...). Plugins installed with Pathogen can also be
+disabled and enabled again from the list.
+
+The plugin works with every Vim from 8.0.0000 on. Vim 8.0 has no popup
+window, so the box is drawn with plain ASCII characters (+ - |) in a
+temporary tab page, over a dimmed copy of the current window. Your windows,
+tab pages and options are restored when the menu closes.
+
+==============================================================================
+2. USAGE                                                         *tuner-usage*
+
+                                                                      *:Tuner*
+:Tuner [plugin]         Open the menu. With [plugin], open the options of
+                        that plugin directly ("vim" for Vim itself). The
+                        name completes with <Tab>. Examples: >
+                            :Tuner
+                            :Tuner vim
+                            :Tuner vim-spacefind
+<
+                                                               *<Plug>(tuner)*
+<Plug>(tuner)           Normal mode mapping that opens the menu. There is no
+                        default key, choose yours: >
+                            nmap <Leader>t <Plug>(tuner)
+<
+The list of plugins shows, for each one:
+
+  [x] vim-spacefind      11  Find a file by its name or by its content.
+   |   |                  |   |
+   |   name               |   first line of its help file
+   |                      number of options found
+   [x] enabled, [ ] disabled (at the next start of Vim)
+
+The list of options shows the name, then the value. A "*" in front of an
+option means that its value is saved in your vimrc. Values that are the
+default are dimmed. The lines under the list describe the selected item.
+
+==============================================================================
+3. KEYS IN THE MENU                                               *tuner-keys*
+
+Everywhere:
+  j k <Down> <Up>         move (also <C-n> <C-p> <C-j> <C-k>)
+  g G                     first, last item
+  <C-d> <C-u>             one page down, up
+  /                       filter the list: type a word, <CR> to keep it,
+                          <Esc> to clear it
+  ?                       open the help of the selected plugin or option
+  q                       close the menu
+  <Esc>                   clear the filter, go back, or close the menu
+
+In the list of plugins:
+  <CR> l <Right>          show the options of the plugin
+  <Space>                 enable or disable the plugin (Pathogen only)
+  r                       reset all the saved options of the plugin
+
+In the list of options:
+  <Space>                 on/off, or next choice
+  + -                     add or remove 1 to a number, next or previous choice
+  <CR> e                  type a new value on the command line
+  r                       reset the option to its default value
+  h <Left> <BS>           go back to the list of plugins
+
+The kind of value decides what <CR> asks for:
+  number      a number, such as 12
+  string      plain text, without quotes
+  expr        a Vim expression, such as ['.git', 'build'] or {'a': 1}
+
+==============================================================================
+4. WHAT IS SAVED IN THE VIMRC                                    *tuner-vimrc*
+
+The vimrc is |$MYVIMRC| (usually ~/.vimrc), or |g:tuner_vimrc|. Tuner only
+writes inside two blocks of lines and never touches the rest of the file.
+
+The settings, at the end of the file: >
+
+    " >>> tuner >>> settings made with :Tuner, kept up to date by vim-tuner
+    set number
+    let g:spacefind_height = 15
+    " <<< tuner <<<
+<
+The plugins disabled with <Space>, just before the line that starts
+Pathogen, because Pathogen reads that list when it starts: >
+
+    " >>> tuner-disabled >>> plugins disabled with :Tuner (vim-tuner)
+    let g:pathogen_blacklist = get(g:, 'pathogen_blacklist', []) + ['vim-foo']
+    " <<< tuner-disabled <<<
+    execute pathogen#infect()
+<
+Disabling a plugin takes effect the next time Vim starts. The first time the
+vimrc is written in a Vim session, a copy of it is saved next to it, with
+the ".tuner.bak" extension (see |g:tuner_backup|).
+
+Resetting an option removes its line from the block and gives it back its
+default value. A block with no line left is removed.
+
+Plugins installed in another way cannot be disabled from the menu:
+- Vim packages in pack/*/start/: move them to pack/*/opt/.
+- vim-plug, Vundle, dein...: comment out their line in the vimrc.
+Their options can still be changed.
+
+==============================================================================
+5. HOW OPTIONS ARE FOUND                                     *tuner-detection*
+
+A plugin is a directory of 'runtimepath' (or a Pathogen bundle, or a Vim
+package) with a plugin/, autoload/ or doc/ directory. For each plugin,
+Tuner reads:
+
+1. The options declared with |tuner#register()|, if any.
+2. The help files (doc/*.txt): every help tag that starts with "g:" is an
+   option (like the tags of the options of this file). The
+   paragraph after the tag becomes its description, and the value after
+   "Default:" its default value.
+3. The Vim script files (plugin/ and autoload/): every
+   get(g:, 'name', default) adds an option, or gives a default value to a
+   documented one.
+
+The kind of value is guessed from the default value: a number 0 or 1 whose
+description talks about enabling, disabling or "set to 1" is on/off, other
+numbers are numbers, text is a string, anything else an expression.
+
+Results are kept until Vim exits. Restart Vim to see a new plugin.
+
+==============================================================================
+6. DECLARING THE OPTIONS OF A PLUGIN                          *tuner-register*
+                                                            *tuner#register()*
+A plugin can describe its options precisely: their type, the possible
+choices, a description. Tuner then shows them better than what it guesses.
+
+tuner#register({plugin}, {spec})
+        {plugin} is the name of the plugin directory ("vim-foo"; "foo"
+        works too). {spec} is a dictionary:
+          description   one line about the plugin
+          options       a list of dictionaries with these keys:
+            name          the variable, "g:foo_size" or "foo_size"
+            type          "bool", "number", "string", "choice" or "expr"
+            default       the default value
+            choices       for "choice": the list of possible values
+            description   what the option does
+
+Example, in plugin/foo.vim: >
+
+    silent! call tuner#register('vim-foo', {
+          \ 'description': 'Does foo.',
+          \ 'options': [
+          \   {'name': 'foo_size', 'type': 'number', 'default': 10,
+          \    'description': 'Size of the foo window.'},
+          \   {'name': 'foo_side', 'type': 'choice', 'default': 'left',
+          \    'choices': ['left', 'right'], 'description': 'Where it opens.'},
+          \ ]})
+<
+"silent!" keeps the plugin working when Tuner is not installed.
+                                                              *tuner-registry*
+To avoid loading Tuner when Vim starts, a plugin can instead fill the
+dictionary g:tuner_registry, with the same {spec}: >
+
+    let g:tuner_registry = get(g:, 'tuner_registry', {})
+    let g:tuner_registry['vim-foo'] = {'description': 'Does foo.', 'options': []}
+<
+==============================================================================
+7. OPTIONS                                                     *tuner-options*
+
+                                                               *g:tuner_vimrc*
+g:tuner_vimrc           The file where the settings are saved.
+                        Default: '' (that is $MYVIMRC, or ~/.vimrc)
+
+                                                              *g:tuner_backup*
+g:tuner_backup          1: copy the vimrc to vimrc.tuner.bak before the first
+                        change of each Vim session. 0: no copy. Default: 1
+
+                                                              *g:tuner_height*
+g:tuner_height          Number of lines in the list. Default: 12
+
+                                                          *g:tuner_background*
+g:tuner_background      1: show the current window, dimmed, behind the box.
+                        0: show an empty background. Default: 1
+
+==============================================================================
+8. HIGHLIGHT GROUPS                                          *tuner-highlight*
+
+  TunerBackground   the dimmed text behind the box      (default: Comment)
+  TunerBorder       the + - | border                    (default: Normal)
+  TunerTitle        the title of the box                (default: Title)
+  TunerLevel        the PLUGINS / OPTIONS label         (default: Search)
+  TunerFilter       the "/" of the filter               (default: Question)
+  TunerSelected     the selected line                   (default: Visual)
+  TunerOn           [x] of an enabled plugin            (default: Type)
+  TunerOff          [ ] of a disabled plugin            (default: Comment)
+  TunerCount        the number of options               (default: Number)
+  TunerSummary      the description of a plugin         (default: Comment)
+  TunerDots         the dots between name and value     (default: Comment)
+  TunerSaved        the "*" of a saved option           (default: WarningMsg)
+  TunerValue        a value that is not the default     (default: Constant)
+  TunerDefault      a default value                     (default: Comment)
+  TunerDetail       the lines under the list            (default: Comment)
+  TunerMessage      messages such as "Saved: ..."       (default: WarningMsg)
+  TunerHint         the "/ to filter" hint              (default: Comment)
+  TunerCursor       the cursor in the filter            (default: reverse)
+
+ vim:tw=78:ts=8:ft=help:norl:
