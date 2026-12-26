@@ -136,7 +136,7 @@ default values are dimmed.
 
 **Pick from a list**: for an option with choices, `<CR>` shows them all;
 choose with `<Up>` `<Down>` and `<CR>`, or leave with `<Esc>`. For a color
-theme (like the ones of [vim-swatch](https://github.com/Alexiisgrd/vim-swatch)),
+theme (like the ones of [vim-coolor](https://github.com/Alexiisgrd/vim-coolor)),
 `<CR>` applies the theme and stays in the list, with the code behind in its
 new colors: try them one after the other, `<Esc>` when done.
 
@@ -208,7 +208,7 @@ Types: `bool`, `number`, `string`, `choice`, `expr`. `choices` can also be
 the name of a function that returns the list. Two optional keys let a
 plugin keep control of its settings: `on_change`, a function called after
 each change, and `save: 0`, for a plugin that saves the value itself
-([vim-swatch](https://github.com/Alexiisgrd/vim-swatch) does both). See
+([vim-coolor](https://github.com/Alexiisgrd/vim-coolor) does both). See
 `:help tuner-register`.
 
 ## Configuration
