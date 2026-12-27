@@ -16,6 +16,30 @@ function! s:opt(name, default) abort
   return get(g:, 'tuner_' . a:name, a:default)
 endfunction
 
+" -------------------------------------------------------------- language
+
+function! s:french() abort
+  let v = s:opt('french', 0)
+  return type(v) == type(0) && v
+endfunction
+
+" A text of the menu, in French when g:tuner_french is on. The other
+" arguments take the place of the %s and %d of the text.
+function! s:t(text, ...) abort
+  let text = s:french() ? tuner#french#text(a:text) : a:text
+  return a:0 ? call('printf', [text] + a:000) : text
+endfunction
+
+" The description of an option or the summary of a plugin. What has no
+" French text is shown in English.
+function! s:desc(item) abort
+  let field = has_key(a:item, 'key') ? 'description' : 'summary'
+  if s:french() && get(a:item, field . '_fr', '') !=# ''
+    return a:item[field . '_fr']
+  endif
+  return a:item[field]
+endfunction
+
 " ------------------------------------------------------------- public API
 
 " Declare the options of a plugin, for a better menu than the one guessed
@@ -39,9 +63,11 @@ endfunction
 
 function! s:plugins() abort
   let res = [{'name': 'vim', 'path': '', 'manager': 'vim', 'loaded': 1,
-        \ 'summary': 'The options of Vim itself.'}]
+        \ 'summary': 'The options of Vim itself.',
+        \ 'summary_fr': tuner#french#text('The options of Vim itself.')}]
   for p in tuner#scan#plugins()
     let p.summary = tuner#scan#summary(p)
+    let p.summary_fr = tuner#scan#summary(p, 'fr')
     call add(res, p)
   endfor
   return res
@@ -286,8 +312,7 @@ function! s:matches(item) abort
   if s:st.filter ==# ''
     return 1
   endif
-  let hay = tolower(s:name(a:item) . ' ' . (has_key(a:item, 'key')
-        \ ? a:item.description : a:item.summary))
+  let hay = tolower(s:name(a:item) . ' ' . s:desc(a:item))
   return stridx(hay, tolower(s:st.filter)) >= 0
 endfunction
 
@@ -347,7 +372,7 @@ function! s:row(item, width) abort
           \ ? len(s:options(a:item)) : -1
     let name = s:fit(s:cut(a:item.name, 22), 22)
     let num = n < 0 ? '   ' : printf('%3d', n)
-    let text = state . ' ' . name . ' ' . num . '  ' . a:item.summary
+    let text = state . ' ' . name . ' ' . num . '  ' . s:desc(a:item)
     return [text, [[on ? 'TunerOn' : 'TunerOff', 0, 3],
           \ ['TunerCount', 27, 3], ['TunerSummary', 32, strlen(text) - 32]]]
   endif
@@ -358,7 +383,7 @@ function! s:row(item, width) abort
   let namew = min([34 + strlen(prefix), a:width / 2 + 8])
   let name = s:cut(prefix . s:short(a:item.key), namew - 1)
   let dots = ' ' . repeat('.', namew - strdisplaywidth(name) - 1) . ' '
-  let val = set || a:item.has_default ? s:repr(a:item, value) : '(not set)'
+  let val = set || a:item.has_default ? s:repr(a:item, value) : s:t('(not set)')
   let text = (saved ? '*' : ' ') . ' ' . name . dots . val
   let vstart = 2 + strlen(name) + strlen(dots)
   let default = !saved && (!set || (a:item.has_default
@@ -372,38 +397,39 @@ endfunction
 function! s:details(width) abort
   let st = s:st
   if empty(st.items)
-    return [st.filter ==# '' ? '' : 'Nothing matches "' . st.filter . '".', '', '']
+    return [st.filter ==# '' ? '' : s:t('Nothing matches "%s".', st.filter), '', '']
   endif
   let item = st.items[st.sel]
   if has_key(item, 'choice')
     let opt = item.opt
-    let desc = opt.description ==# '' ? '(no description)' : opt.description
+    let desc = s:desc(opt) ==# '' ? s:t('(no description)') : s:desc(opt)
     return s:wrap(desc, a:width, 2) + [s:cut((opt.key =~# '^&' ? 'set ' . s:short(opt.key)
-          \ : opt.key) . (opt.has_default ? '   default: ' . s:repr(opt, opt.default) : ''), a:width)]
+          \ : opt.key) . (opt.has_default ? s:t('   default: ') . s:repr(opt, opt.default) : ''), a:width)]
   endif
   if !has_key(item, 'key')
     if item.manager ==# 'vim'
-      return ['The options of Vim itself, saved as "set" lines.', '', '']
+      return [s:t('The options of Vim itself, saved as "set" lines.'), '', '']
     endif
-    let where = {'pathogen': 'Pathogen bundle', 'pack': 'Vim package (start)',
-          \ 'opt': 'Vim package (opt)', 'rtp': 'in ''runtimepath'''}[item.manager]
-    let state = s:enabled(item) ? 'enabled' : 'disabled'
+    let where = s:t({'pathogen': 'Pathogen bundle', 'pack': 'Vim package (start)',
+          \ 'opt': 'Vim package (opt)', 'rtp': 'in ''runtimepath'''}[item.manager])
+    let state = s:t(s:enabled(item) ? 'enabled' : 'disabled')
     if s:enabled(item) != item.loaded
-      let state .= ' when Vim restarts (now ' . (item.loaded ? 'loaded' : 'not loaded') . ')'
+      let state .= s:t(item.loaded ? ' when Vim restarts (now loaded)'
+            \ : ' when Vim restarts (now not loaded)')
     endif
-    return [s:cut(item.summary ==# '' ? '(no help file)' : item.summary, a:width),
+    return [s:cut(s:desc(item) ==# '' ? s:t('(no help file)') : s:desc(item), a:width),
           \ s:cut(fnamemodify(item.path, ':~'), a:width),
           \ s:cut(where . ', ' . state, a:width)]
   endif
-  let desc = item.description ==# '' ? '(no description)' : item.description
+  let desc = s:desc(item) ==# '' ? s:t('(no description)') : s:desc(item)
   let lines = s:wrap(desc, a:width, 2)
   let info = (item.key =~# '^&' ? 'set ' . s:short(item.key) : item.key)
-        \ . '   type: ' . item.type
+        \ . s:t('   type: ') . item.type
   if item.has_default
-    let info .= '   default: ' . s:repr(item, item.default)
+    let info .= s:t('   default: ') . s:repr(item, item.default)
   endif
   if has_key(item, 'choices')
-    let info .= '   choices: ' . join(map(copy(item.choices), 's:repr(item, v:val)'), ' ')
+    let info .= s:t('   choices: ') . join(map(copy(item.choices), 's:repr(item, v:val)'), ' ')
   endif
   return lines + [s:cut(info, a:width)]
 endfunction
@@ -411,17 +437,17 @@ endfunction
 function! s:hints() abort
   let item = empty(s:st.items) ? {} : s:st.items[s:st.sel]
   if s:st.filtering
-    return ' <CR> done  <Esc> clear '
+    return s:t(' <CR> done  <Esc> clear ')
   elseif s:st.level ==# 'choices' && get(s:st.items[0].opt, 'preview', 0)
-    return ' <Up>/<Down> move  <CR> apply  <Esc> back '
+    return s:t(' <Up>/<Down> move  <CR> apply  <Esc> back ')
   elseif s:st.level ==# 'choices'
-    return ' <Up>/<Down> move  <CR> choose  <Esc> cancel '
+    return s:t(' <Up>/<Down> move  <CR> choose  <Esc> cancel ')
   elseif s:st.level ==# 'plugins' && has_key(item, 'key')
-    return ' <Space> toggle  +/- change  <CR> go to  r reset  ? help '
+    return s:t(' <Space> toggle  +/- change  <CR> go to  r reset  ? help ')
   elseif s:st.level ==# 'plugins'
-    return ' <CR> open  <Space> on/off  ? help  / filter  q quit '
+    return s:t(' <CR> open  <Space> on/off  ? help  / filter  q quit ')
   endif
-  return ' <Space> toggle  +/- change  <CR> edit  r reset  ? help  h back '
+  return s:t(' <Space> toggle  +/- change  <CR> edit  r reset  ? help  h back ')
 endfunction
 
 " ----------------------------------------------------------------- render
@@ -453,13 +479,14 @@ function! s:render() abort
   let title = st.level ==# 'plugins' ? ' Tuner '
         \ : st.level ==# 'choices' ? ' Tuner: ' . s:short(st.items[0].opt.key) . ' '
         \ : ' Tuner: ' . st.plugin.name . ' '
-  let level = st.level ==# 'plugins' ? ' PLUGINS ' : st.level ==# 'choices' ? ' CHOICES ' : ' OPTIONS '
+  let level = s:t(st.level ==# 'plugins' ? ' PLUGINS '
+        \ : st.level ==# 'choices' ? ' CHOICES ' : ' OPTIONS ')
   let box = [s:border(title, level, g.w)]
   let hls = [['TunerTitle', 0, 2, strlen(title)],
         \ ['TunerLevel', 0, g.w - 2 - strlen(level), strlen(level)]]
 
   if st.level ==# 'choices'
-    let ftext = 'Choose a value for ' . st.items[0].opt.key . ':'
+    let ftext = s:t('Choose a value for %s:', st.items[0].opt.key)
     call add(box, '| ' . s:fit(ftext, inner) . ' |')
     call add(hls, ['TunerHint', 1, 2, strlen(ftext)])
   elseif st.filtering || st.filter !=# ''
@@ -467,8 +494,9 @@ function! s:render() abort
     call add(box, '| ' . s:fit(ftext, inner) . ' |')
     call add(hls, ['TunerFilter', 1, 2, 1])
   else
-    call add(box, '| ' . s:fit('/ to filter', inner) . ' |')
-    call add(hls, ['TunerHint', 1, 2, 11])
+    let ftext = s:t('/ to filter')
+    call add(box, '| ' . s:fit(ftext, inner) . ' |')
+    call add(hls, ['TunerHint', 1, 2, strlen(ftext)])
   endif
   call add(box, '+' . repeat('-', g.w - 2) . '+')
 
@@ -501,7 +529,7 @@ function! s:render() abort
     let left = ' ' . (empty(st.items) ? 0 : st.sel + 1) . '/' . len(st.items) . ' '
     let hints = s:hints()
     if strlen(left) + strlen(hints) + 4 > g.w
-      let hints = ' ? help  q quit '
+      let hints = s:t(' ? help  q quit ')
     endif
     call add(box, s:border(left, hints, g.w))
   endif
@@ -588,7 +616,7 @@ endfunction
 function! s:save() abort
   let err = tuner#vimrc#write(s:st.vimrc.settings, s:st.vimrc.disabled)
   if err !=# ''
-    let s:st.message = 'Error: ' . err
+    let s:st.message = s:t('Error: %s', err)
     return 0
   endif
   return 1
@@ -610,7 +638,7 @@ function! s:apply(opt, value) abort
       execute 'let ' . a:opt.key . ' = a:value'
     endif
   catch
-    let st.message = 'Error: ' . substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', '')
+    let st.message = s:t('Error: %s', substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', ''))
     return
   endtry
   if !get(a:opt, 'save', 1)
@@ -619,14 +647,14 @@ function! s:apply(opt, value) abort
       call remove(st.vimrc.settings, a:opt.key)
       call s:save()
     endif
-    let st.message = 'Set ' . s:short(a:opt.key) . ' = ' . s:repr(a:opt, a:value)
+    let st.message = s:t('Set %s = %s', s:short(a:opt.key), s:repr(a:opt, a:value))
     call s:changed(a:opt, a:value)
     return
   endif
   let line = tuner#vimrc#line(a:opt.key, a:value, a:opt.type)
   let st.vimrc.settings[a:opt.key] = line
   if s:save()
-    let st.message = 'Saved: ' . line
+    let st.message = s:t('Saved: %s', line)
   endif
   call s:changed(a:opt, a:value)
 endfunction
@@ -643,7 +671,7 @@ function! s:changed(opt, value) abort
       let s:st.message = msg
     endif
   catch
-    let s:st.message = 'Error: ' . substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', '')
+    let s:st.message = s:t('Error: %s', substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', ''))
   endtry
 endfunction
 
@@ -671,7 +699,7 @@ function! s:reset(opt) abort
   catch
   endtry
   if s:save()
-    let st.message = 'Reset ' . s:short(a:opt.key) . ' to its default value'
+    let st.message = s:t('Reset %s to its default value', s:short(a:opt.key))
   endif
   call s:changed(a:opt, a:opt.has_default ? a:opt.default : '')
 endfunction
@@ -703,8 +731,8 @@ function! s:edit(opt) abort
   let [set, value] = s:value(a:opt)
   let start = a:opt.type ==# 'expr' ? (set ? string(value) : '')
         \ : (type(value) == type('') ? value : string(value))
-  let hint = {'number': 'a number', 'string': 'text, no quotes',
-        \ 'expr': 'a Vim expression, e.g. [1, 2] or ''text'''}[a:opt.type]
+  let hint = s:t({'number': 'a number', 'string': 'text, no quotes',
+        \ 'expr': 'a Vim expression, e.g. [1, 2] or ''text'''}[a:opt.type])
   if has_key(st, 't_ve')
     let &t_ve = st.t_ve
   endif
@@ -716,12 +744,12 @@ function! s:edit(opt) abort
     endif
   endtry
   if answer ==# "\n"
-    let st.message = 'Cancelled'
+    let st.message = s:t('Cancelled')
     return
   endif
   if a:opt.type ==# 'number'
     if answer !~# '^\s*-\=\d\+\s*$'
-      let st.message = 'Error: "' . answer . '" is not a number'
+      let st.message = s:t('Error: "%s" is not a number', answer)
       return
     endif
     call s:apply(a:opt, str2nr(answer))
@@ -731,7 +759,7 @@ function! s:edit(opt) abort
     try
       let v = eval(answer)
     catch
-      let st.message = 'Error: invalid expression: ' . answer
+      let st.message = s:t('Error: invalid expression: %s', answer)
       return
     endtry
     call s:apply(a:opt, v)
@@ -812,7 +840,7 @@ function! s:choose(opt) abort
   if applied
     " Already applied in the list.
   elseif empty(chosen)
-    let st.message = 'Cancelled'
+    let st.message = s:t('Cancelled')
   else
     call s:apply(a:opt, chosen[0])
   endif
@@ -822,15 +850,15 @@ function! s:toggle_plugin(plugin) abort
   let st = s:st
   let m = a:plugin.manager
   if m ==# 'vim'
-    let st.message = 'Vim itself cannot be disabled'
+    let st.message = s:t('Vim itself cannot be disabled')
   elseif m ==# 'pack'
-    let st.message = 'Vim package: move it to pack/*/opt/ to disable it'
+    let st.message = s:t('Vim package: move it to pack/*/opt/ to disable it')
   elseif m ==# 'opt'
-    let st.message = 'Optional package: load it with :packadd ' . a:plugin.name
+    let st.message = s:t('Optional package: load it with :packadd %s', a:plugin.name)
   elseif m ==# 'rtp'
-    let st.message = 'Loaded by another plugin manager: disable it there'
+    let st.message = s:t('Loaded by another plugin manager: disable it there')
   elseif !st.vimrc.pathogen
-    let st.message = 'No "execute pathogen#infect()" line in ' . tuner#vimrc#path()
+    let st.message = s:t('No "execute pathogen#infect()" line in %s', tuner#vimrc#path())
   else
     let i = index(st.vimrc.disabled, a:plugin.name)
     if i < 0
@@ -839,8 +867,8 @@ function! s:toggle_plugin(plugin) abort
       call remove(st.vimrc.disabled, i)
     endif
     if s:save()
-      let st.message = a:plugin.name . ' will be ' . (i < 0 ? 'disabled' : 'enabled')
-            \ . ' when Vim restarts'
+      let st.message = s:t(i < 0 ? '%s will be disabled when Vim restarts'
+            \ : '%s will be enabled when Vim restarts', a:plugin.name)
     endif
   endif
 endfunction
@@ -849,18 +877,18 @@ function! s:reset_plugin(plugin) abort
   let st = s:st
   let saved = filter(copy(s:options(a:plugin)), 'has_key(st.vimrc.settings, v:val.key)')
   if empty(saved)
-    let st.message = a:plugin.name . ' has no saved setting'
+    let st.message = s:t('%s has no saved setting', a:plugin.name)
     return
   endif
-  let st.message = 'Reset the ' . len(saved) . ' saved settings of ' . a:plugin.name . '? (y/n)'
+  let st.message = s:t('Reset the %d saved settings of %s? (y/n)', len(saved), a:plugin.name)
   call s:render()
   let c = getchar()
   let st.message = ''
-  if type(c) == type(0) && nr2char(c) ==? 'y'
+  if type(c) == type(0) && (nr2char(c) ==? 'y' || s:french() && nr2char(c) ==? 'o')
     for opt in saved
       call s:reset(opt)
     endfor
-    let st.message = 'Reset ' . len(saved) . ' settings of ' . a:plugin.name
+    let st.message = s:t('Reset %d settings of %s', len(saved), a:plugin.name)
   endif
 endfunction
 
@@ -879,26 +907,48 @@ function! s:help_tag(item) abort
   return empty(docs) ? {} : {'tag': fnamemodify(docs[0], ':t'), 'docs': docs}
 endfunction
 
-" Open the help. When the help tags of the plugin were not generated (or
-" the plugin is disabled), show its help file at the tag instead.
-function! s:open_help(help) abort
+" Run :help {tag}: 1 when it was found. Vim 8.0 finds nothing in some short
+" tags files, and leaves an empty help window: close it.
+function! s:help(tag) abort
+  let wins = winnr('$')
   try
-    execute 'help ' . escape(a:help.tag, ' ')
-    return
+    execute 'help ' . escape(a:tag, ' ')
+    return 1
   catch
+    if winnr('$') > wins && &buftype ==# 'help' && expand('%') ==# ''
+      close
+    endif
   endtry
+  return 0
+endfunction
+
+" Open the help: the French one of the plugin (doc/*.frx) with
+" g:tuner_french, else the English one, whatever 'helplang' is. When the
+" help tags of the plugin were not generated (or the plugin is disabled),
+" show its help file at the tag instead.
+function! s:open_help(help) abort
+  let docs = {'en': a:help.docs, 'fr': map(copy(a:help.docs), 'fnamemodify(v:val, ":r") . ".frx"')}
+  let langs = empty(a:help.docs) ? [] : s:french() ? ['fr', 'en'] : ['en']
   let pat = '\V*' . escape(a:help.tag, '\') . '*'
-  for file in a:help.docs
-    let lnum = match(readfile(file), pat)
-    if lnum >= 0
-      execute 'silent keepalt split ' . fnameescape(file)
-      setlocal filetype=help readonly nomodifiable nobuflisted
-      execute 'normal! ' . (lnum + 1) . 'Gzt'
+  for lang in langs
+    if s:help(a:help.tag . '@' . lang)
       return
     endif
+    for file in filter(docs[lang], 'filereadable(v:val)')
+      let lnum = match(readfile(file), pat)
+      if lnum >= 0
+        execute 'silent keepalt split ' . fnameescape(file)
+        setlocal filetype=help readonly nomodifiable nobuflisted
+        execute 'normal! ' . (lnum + 1) . 'Gzt'
+        return
+      endif
+    endfor
   endfor
+  if s:help(a:help.tag)
+    return
+  endif
   echohl ErrorMsg
-  echomsg 'Tuner: no help for ' . a:help.tag
+  echomsg s:t('Tuner: no help for %s', a:help.tag)
   echohl None
 endfunction
 
@@ -999,7 +1049,7 @@ function! s:loop() abort
     elseif key ==# '?' && !empty(item)
       let help = s:help_tag(item)
       if empty(help)
-        let st.message = 'No help file for ' . item.name
+        let st.message = s:t('No help file for %s', item.name)
       else
         return help
       endif
@@ -1051,7 +1101,7 @@ endfunction
 " Open the menu. {name} is a plugin to open directly, or ''.
 function! tuner#open(name) abort
   if getcmdwintype() !=# ''
-    echohl ErrorMsg | echo 'Tuner: not available in the command-line window' | echohl None
+    echohl ErrorMsg | echo s:t('Tuner: not available in the command-line window') | echohl None
     return
   endif
   let s:st = {
@@ -1071,7 +1121,7 @@ function! tuner#open(name) abort
     let found = filter(copy(s:st.plugins), 'v:val.name ==# a:name'
           \ . ' || substitute(v:val.name, ''^vim-\|\.vim$'', "", "g") ==# a:name')
     if empty(found)
-      echohl ErrorMsg | echo 'Tuner: unknown plugin: ' . a:name | echohl None
+      echohl ErrorMsg | echo s:t('Tuner: unknown plugin: %s', a:name) | echohl None
       return
     endif
     let s:st.sel = index(s:st.plugins, found[0])

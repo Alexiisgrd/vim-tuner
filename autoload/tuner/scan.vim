@@ -78,13 +78,15 @@ function! s:by_name(a, b) abort
 endfunction
 
 " The description given to tuner#register(), or the first line of the
-" first help file: '*foo.txt*  Does this.' -> 'Does this.'
-function! tuner#scan#summary(plugin) abort
-  let spec = s:spec(a:plugin.name)
-  if get(spec, 'description', '') !=# ''
-    return spec.description
+" first help file: '*foo.txt*  Does this.' -> 'Does this.' With 'fr' as
+" second argument, the same in French: 'description_fr', or doc/foo.frx.
+function! tuner#scan#summary(plugin, ...) abort
+  let french = a:0 && a:1 ==# 'fr'
+  let text = get(s:spec(a:plugin.name), french ? 'description_fr' : 'description', '')
+  if text !=# ''
+    return text
   endif
-  for file in glob(a:plugin.path . '/doc/*.txt', 1, 1)
+  for file in glob(a:plugin.path . '/doc/*.' . (french ? 'frx' : 'txt'), 1, 1)
     let first = get(readfile(file, '', 1), 0, '')
     let text = substitute(first, '\*\S\+\*', '', 'g')
     let text = substitute(text, '\s*vim:.*$', '', '')
@@ -294,6 +296,14 @@ function! tuner#scan#options(plugin) abort
   for file in glob(a:plugin.path . '/doc/*.txt', 1, 1)
     for item in tuner#scan#parse_doc(readfile(file))
       call s:merge(opts, item)
+    endfor
+  endfor
+  " The French help gives the French descriptions that are not declared.
+  for file in glob(a:plugin.path . '/doc/*.frx', 1, 1)
+    for item in tuner#scan#parse_doc(readfile(file))
+      if has_key(opts, item.key) && get(opts[item.key], 'description_fr', '') ==# ''
+        let opts[item.key].description_fr = item.description
+      endif
     endfor
   endfor
   let code = glob(a:plugin.path . '/plugin/**/*.vim', 1, 1)

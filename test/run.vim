@@ -136,6 +136,29 @@ function! Test_vimrc() abort
   call assert_equal('g:x_y', tuner#vimrc#key('let g:x_y = [1]'))
 endfunction
 
+" The French texts: README.fr.md, the help (same tags as in English), and the
+" descriptions of the options shown by vim-tuner.
+function! Test_french() abort
+  let tags = {}
+  for ext in ['txt', 'frx']
+    let tags[ext] = []
+    let file = glob(s:root . '/doc/*.' . ext)
+    for line in readfile(file)
+      call assert_true(strdisplaywidth(line) <= 80, file . ': ' . line)
+      call assert_notmatch('[^\x01-\x7e]', line, file)
+      call substitute(line, '\%(^\|\s\)\*\zs[^* \t|]\+\ze\*\%(\s\|$\)', '\=add(tags[ext], submatch(0))', 'g')
+    endfor
+  endfor
+  call assert_equal(uniq(sort(tags.txt)), uniq(sort(tags.frx)))
+  call assert_true(filereadable(s:root . '/README.fr.md'))
+  for spec in values(get(g:, 'tuner_registry', {}))
+    for item in [spec] + get(spec, 'options', [])
+      call assert_true(get(item, 'description_fr', '') !=# '', string(item))
+      call assert_notmatch('[^\x01-\x7e]', get(item, 'description_fr', ''))
+    endfor
+  endfor
+endfunction
+
 function! Test_commands() abort
   call s:make_fixture()
   call assert_equal(2, exists(':Tuner'))
@@ -235,6 +258,84 @@ function! Test_interactive() abort
   unlet g:tuner_registry g:changes
 endfunction
 
+" The menu in French: g:tuner_french.
+function! Test_french_menu() abort
+  let dir = s:make_fixture()
+  let doc = dir . '/vimfiles/bundle/vim-alpha/doc'
+  call writefile(['*alpha.txt*  Alpha fait des choses.', '',
+        \ '                                                  *g:alpha_size*',
+        \ 'g:alpha_size        Taille de la chose. Defaut : 10'], doc . '/alpha.frx')
+  let alpha = {'name': 'vim-alpha', 'path': dir . '/vimfiles/bundle/vim-alpha',
+        \ 'manager': 'pathogen', 'loaded': 1}
+  call tuner#register('vim-alpha', {'options': [
+        \ {'name': 'alpha_mode', 'type': 'choice', 'choices': ['a', 'b'], 'default': 'a',
+        \  'description': 'The mode.', 'description_fr': 'Le mode.', 'on_change': 'AlphaScreen'},
+        \ {'name': 'alpha_size', 'type': 'number', 'default': 10, 'on_change': 'AlphaScreen'},
+        \ {'name': 'alpha_enable', 'type': 'bool', 'default': 0, 'on_change': 'AlphaScreen'}]})
+  call assert_equal('Alpha does things.', tuner#scan#summary(alpha))
+  call assert_equal('Alpha fait des choses.', tuner#scan#summary(alpha, 'fr'))
+  " Off by default: English.
+  unlet! g:tuner_french g:alpha_mode g:alpha_size g:alpha_enable
+  call assert_equal(['The mode.', 'OPTIONS', '/ to filter'], s:menu_texts('jj ', ['The mode.', 'OPTIONS', '/ to filter']))
+  let g:tuner_french = 1
+  let wanted = ['Le mode.', 'defaut : ', '/ pour filtrer', '? aide']
+  call assert_equal(wanted, s:menu_texts('jj ', wanted))
+  " From the French help, and in English when there is no French text.
+  let wanted = ['Taille de la chose.']
+  call assert_equal(wanted, s:menu_texts('jjj+', wanted))
+  let wanted = ['Set to 1 to enable alpha.']
+  call assert_equal(wanted, s:menu_texts(' ', wanted))
+  " The options of Vim, all with a French text.
+  for opt in tuner#vimopts#list()
+    call assert_true(opt.description_fr !=# '', opt.key)
+  endfor
+  " The filter looks in the French texts.
+  let wanted = ['/ taille']
+  call assert_equal(wanted, s:menu_texts("/taille\<CR>+", wanted))
+  " Switched in the menu, saved, and at work at once.
+  let g:tuner_french = 0
+  call feedkeys("/tuner_french\<CR> q", 't')
+  Tuner
+  call assert_equal(1, g:tuner_french)
+  call assert_true(index(readfile(g:tuner_vimrc), 'let g:tuner_french = 1') >= 0)
+  " The help of the option in the language of the menu, with help tags or not.
+  for tags in [0, 1]
+    if tags
+      execute 'helptags ' . fnameescape(doc)
+    endif
+    for [french, file] in [[1, 'alpha.frx'], [0, 'alpha.txt']]
+      let g:tuner_french = french
+      call feedkeys('jjj?', 't')
+      Tuner vim-alpha
+      call assert_equal([file, 'help'], [expand('%:t'), &filetype])
+      call assert_equal(2, winnr('$'))
+      call assert_match('g:alpha_size', getline('.'))
+      bwipeout!
+    endfor
+  endfor
+  " No French help: the English one.
+  call delete(doc . '/alpha.frx')
+  call delete(doc . '/tags-fr')
+  let g:tuner_french = 1
+  call feedkeys('jjj?', 't')
+  Tuner vim-alpha
+  call assert_equal('alpha.txt', expand('%:t'))
+  bwipeout!
+  unlet g:tuner_french g:tuner_registry
+endfunction
+
+" The {texts} that the menu of vim-alpha shows when {keys} change an option.
+function! s:menu_texts(keys, texts) abort
+  let g:screen = ''
+  call feedkeys(a:keys . 'q', 't')
+  Tuner vim-alpha
+  return filter(copy(a:texts), 'stridx(g:screen, v:val) >= 0')
+endfunction
+
+function! AlphaScreen(key, value) abort
+  let g:screen = join(getline(1, '$'), "\n")
+endfunction
+
 function! AlphaModes() abort
   return ['fast', 'slow', 'turbo']
 endfunction
@@ -245,7 +346,7 @@ function! AlphaChanged(key, value) abort
 endfunction
 
 let s:tests = ['Test_parse_default', 'Test_parse_doc', 'Test_parse_code', 'Test_scan',
-      \ 'Test_vimrc', 'Test_commands', 'Test_interactive']
+      \ 'Test_vimrc', 'Test_commands', 'Test_french', 'Test_interactive', 'Test_french_menu']
 if $TUNER_TESTS !=# ''
   let s:tests = split($TUNER_TESTS)
 endif

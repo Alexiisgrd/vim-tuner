@@ -45,6 +45,7 @@ function! tuner#vimopts#list() abort
       continue
     endif
     let item = {'key': '&' . o[0], 'type': o[1], 'description': o[3],
+          \ 'description_fr': tuner#french#vim(o[0]),
           \ 'has_default': o[0] !=# 'background', 'default': o[2], 'plugin': 'vim'}
     if len(o) > 4
       let item.choices = o[4]
