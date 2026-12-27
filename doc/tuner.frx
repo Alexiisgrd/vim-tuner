@@ -1,0 +1,295 @@
+*tuner.txt*  Regler les options de vos plugins et de Vim dans un menu.
+
+Auteur :  Alexiisgrd
+Licence : MIT (voir le fichier LICENSE)
+Besoin :  Vim 8.0 ou plus recent
+
+==============================================================================
+SOMMAIRE                                                      *tuner-contents*
+
+  1. Introduction ............................. |tuner-intro|
+  2. Utilisation .............................. |tuner-usage|
+  3. Touches dans le menu ..................... |tuner-keys|
+  4. Le menu en francais ...................... |tuner-french|
+  5. Ce qui est enregistre dans le vimrc ...... |tuner-vimrc|
+  6. Comment les options sont trouvees ........ |tuner-detection|
+  7. Declarer les options d'un plugin ......... |tuner-register|
+  8. Options .................................. |tuner-options|
+  9. Groupes de coloration .................... |tuner-highlight|
+
+==============================================================================
+1. INTRODUCTION                                                  *tuner-intro*
+
+Lancez |:Tuner| : une boite s'ouvre au milieu de l'ecran avec la liste de vos
+plugins. Ouvrez-en un pour voir ses options et leurs valeurs, changez-les avec
+quelques touches : le changement s'applique tout de suite et il est enregistre
+dans votre vimrc.
+
+La premiere entree, "vim", contient des options courantes de Vim lui-meme
+(number, tabstop, background...). Les plugins installes avec Pathogen peuvent
+aussi etre desactives et reactives depuis la liste.
+
+Pour avoir le menu et les descriptions en francais, voir |tuner-french|.
+
+Le plugin marche avec tous les Vim depuis 8.0.0000. Vim 8.0 n'a pas de
+fenetres popup : la boite est dessinee avec de simples caracteres ASCII (+ -
+|) dans une page d'onglets temporaire, sur une copie estompee de la fenetre
+courante. Vos fenetres, pages d'onglets et options sont remises en place a la
+fermeture du menu.
+
+==============================================================================
+2. UTILISATION                                                   *tuner-usage*
+
+                                                                      *:Tuner*
+:Tuner [plugin]         Ouvrir le menu. Avec [plugin], ouvrir directement les
+                        options de ce plugin ("vim" pour Vim lui-meme). Le nom
+                        se complete avec <Tab>. Exemples : >
+                            :Tuner
+                            :Tuner vim
+                            :Tuner vim-spacefind
+<
+                                                               *<Plug>(tuner)*
+<Plug>(tuner)           Raccourci du mode normal qui ouvre le menu. Il n'y a
+                        pas de touche par defaut, choisissez la votre : >
+                            nmap <Leader>t <Plug>(tuner)
+<
+La liste des plugins montre, pour chacun :
+
+  [x] vim-spacefind      11  Trouver un fichier par son nom ou son contenu.
+   |   |                  |   |
+   |   nom                |   premiere ligne de son fichier d'aide
+   |                      nombre d'options trouvees
+   [x] active, [ ] desactive (au prochain demarrage de Vim)
+
+La liste des options montre le nom, puis la valeur. Un "*" devant une option
+veut dire que sa valeur est enregistree dans votre vimrc. Les valeurs par
+defaut sont estompees. Les lignes sous la liste decrivent l'element choisi.
+
+==============================================================================
+3. TOUCHES DANS LE MENU                                           *tuner-keys*
+
+Partout :
+  j k <Down> <Up>         bouger (aussi <C-n> <C-p> <C-j> <C-k>)
+  g G                     premier, dernier element
+  <C-d> <C-u>             une page plus bas, plus haut
+  /                       filtrer la liste : tapez un mot, <CR> pour le
+                          garder, <Esc> pour l'effacer
+  ?                       ouvrir l'aide du plugin ou de l'option
+  q                       fermer le menu
+  <Esc>                   effacer le filtre, revenir, ou fermer le menu
+
+Dans la liste des plugins :
+  <CR> l <Right>          montrer les options du plugin
+  <Space>                 activer ou desactiver le plugin (Pathogen seulement)
+  r                       effacer tous les reglages enregistres du plugin
+
+                                                                *tuner-search*
+Dans la liste des plugins, le filtre cherche aussi les options de tous les
+plugins, par leur nom : "/height" liste les plugins dont le nom contient
+"height", puis toutes les options nommees "...height..." sous la forme
+"plugin: option". Sur une telle ligne, <Space> + - e r changent l'option sur
+place, et <CR> ouvre son plugin avec l'option selectionnee. <Esc> ou h dans ce
+plugin revient a la recherche.
+
+Dans la liste des options :
+  <Space>                 on/off, ou choix suivant
+  + -                     ajouter ou enlever 1 a un nombre, choix suivant ou
+                          precedent
+  <CR> e                  taper une nouvelle valeur sur la ligne de commande
+                          ou, pour une option a choix, montrer tous les choix
+  r                       remettre l'option a sa valeur par defaut
+  h <Left> <BS>           revenir a la liste des plugins
+
+Le genre de valeur decide de ce que <CR> demande :
+  number      un nombre, comme 12
+  string      du texte simple, sans guillemets
+  expr        une expression Vim, comme ['.git', 'build'] ou {'a': 1}
+  choice      la liste de tous les choix, "(*)" marque le choix actuel :
+              <Up> <Down> (ou j k) pour bouger, <CR> pour choisir, <Esc> pour
+              revenir sans rien changer. Pour un theme de couleurs (une
+              option declaree avec "preview"), <CR> applique le theme et
+              reste dans la liste
+
+==============================================================================
+4. LE MENU EN FRANCAIS                                          *tuner-french*
+
+Mettez |g:tuner_french| a 1, dans le menu (":Tuner vim-tuner", <Space> sur
+"tuner_french", ou "/french" dans la liste des plugins) ou dans votre vimrc :
+>
+
+    let g:tuner_french = 1
+<
+Le menu, ses messages, les descriptions des options et l'aide ouverte avec "?"
+sont alors en francais. Le changement est immediat. Un plugin qui n'a pas de
+texte francais garde le sien.
+
+Une description francaise vient, dans l'ordre :
+- de la cle "description_fr" de l'option ou du plugin (|tuner-register|) ;
+- de son aide francaise, doc/*.frx, lue comme l'aide anglaise
+  (|tuner-detection|).
+
+En dehors du menu, c'est Vim qui choisit la langue de l'aide, avec 'helplang'.
+":help tuner@fr" et ":help tuner@en" ouvrent celle que vous voulez. Les textes
+francais affiches dans Vim sont sans accents, pour les vieux terminaux.
+
+==============================================================================
+5. CE QUI EST ENREGISTRE DANS LE VIMRC                           *tuner-vimrc*
+
+Le vimrc est |$MYVIMRC| (le plus souvent ~/.vimrc), ou |g:tuner_vimrc|. Tuner
+n'ecrit que dans deux blocs de lignes et ne touche jamais au reste du fichier.
+
+Les reglages, a la fin du fichier : >
+
+    " >>> tuner >>> settings made with :Tuner, kept up to date by vim-tuner
+    set number
+    let g:spacefind_height = 15
+    " <<< tuner <<<
+<
+Les plugins desactives avec <Space>, juste avant la ligne qui demarre
+Pathogen, parce que Pathogen lit cette liste a son demarrage : >
+
+    " >>> tuner-disabled >>> plugins disabled with :Tuner (vim-tuner)
+    let g:pathogen_blacklist = get(g:, 'pathogen_blacklist', []) + ['vim-foo']
+    " <<< tuner-disabled <<<
+    execute pathogen#infect()
+<
+Desactiver un plugin prend effet au prochain demarrage de Vim. La premiere
+fois que le vimrc est ecrit dans une session de Vim, une copie est enregistree
+a cote, avec l'extension ".tuner.bak" (voir |g:tuner_backup|).
+
+Remettre une option a sa valeur par defaut enleve sa ligne du bloc. Un bloc
+qui n'a plus de ligne est enleve.
+
+Les plugins installes autrement ne peuvent pas etre desactives depuis le
+menu :
+- Paquets de Vim dans pack/*/start/ : deplacez-les dans pack/*/opt/.
+- vim-plug, Vundle, dein... : mettez leur ligne en commentaire dans le vimrc.
+Leurs options peuvent toujours etre changees.
+
+==============================================================================
+6. COMMENT LES OPTIONS SONT TROUVEES                         *tuner-detection*
+
+Un plugin est un dossier de 'runtimepath' (ou un plugin de Pathogen, ou un
+paquet de Vim) avec un dossier plugin/, autoload/ ou doc/. Pour chaque plugin,
+Tuner lit :
+
+1. Les options declarees avec |tuner#register()|, s'il y en a.
+2. Les fichiers d'aide (doc/*.txt) : chaque etiquette d'aide qui commence par
+"g:" est une option (comme celles des options de ce fichier). Le paragraphe
+qui suit l'etiquette devient sa description, et la valeur apres "Default:" sa
+valeur par defaut.
+3. Les fichiers Vim script (plugin/ et autoload/) : chaque get(g:, 'nom',
+defaut) ajoute une option, ou donne une valeur par defaut a une option
+documentee.
+
+Le genre de valeur est devine d'apres la valeur par defaut : un nombre 0 ou 1
+dont la description anglaise parle d'activer, de desactiver ou de "set to 1"
+est on/off, les autres nombres sont des nombres, un texte est un texte, tout
+le reste une expression.
+
+Les resultats sont gardes jusqu'a la fermeture de Vim. Relancez Vim pour voir
+un nouveau plugin.
+
+==============================================================================
+7. DECLARER LES OPTIONS D'UN PLUGIN                           *tuner-register*
+                                                            *tuner#register()*
+Un plugin peut decrire precisement ses options : leur type, les choix
+possibles, une description. Tuner les montre alors mieux que ce qu'il devine.
+
+tuner#register({plugin}, {spec})
+        {plugin} est le nom du dossier du plugin ("vim-foo" ; "foo" marche
+        aussi). {spec} est un dictionnaire :
+          description     une ligne sur le plugin
+          description_fr  facultatif : la meme en francais (|tuner-french|)
+          options         une liste de dictionnaires avec ces cles :
+            name            la variable, "g:foo_size" ou "foo_size"
+            type            "bool", "number", "string", "choice" ou "expr"
+            default         la valeur par defaut
+            choices         pour "choice" : la liste des valeurs possibles,
+                            ou le nom d'une fonction qui la renvoie
+            description     ce que fait l'option
+            description_fr  facultatif : la meme chose en francais
+            on_change       facultatif : le nom d'une fonction appelee apres
+                            chaque changement, avec le nom de la variable
+                            ("g:foo_size") et la nouvelle valeur ; un texte
+                            qu'elle renvoie est affiche
+            save            facultatif : 0 quand le plugin enregistre
+                            lui-meme la valeur (dans on_change) ; Tuner
+                            n'ecrit alors rien dans son bloc du vimrc.
+                            Defaut : 1
+            preview         facultatif : 1 pour un choix dont l'effet se voit
+                            sur le code, comme un theme de couleurs. Dans la
+                            liste des choix, le code derriere la boite garde
+                            ses couleurs, et <CR> applique un choix et reste
+                            dans la liste, pour essayer le suivant.
+                            Defaut : 0
+
+Exemple, dans plugin/foo.vim : >
+
+    silent! call tuner#register('vim-foo', {
+          \ 'description': 'Does foo.',
+          \ 'description_fr': 'Fait foo.',
+          \ 'options': [
+          \   {'name': 'foo_size', 'type': 'number', 'default': 10,
+          \    'description': 'Size of the foo window.',
+          \    'description_fr': 'Taille de la fenetre foo.'},
+          \   {'name': 'foo_side', 'type': 'choice', 'default': 'left',
+          \    'choices': ['left', 'right'], 'description': 'Where it opens.'},
+          \ ]})
+<
+"silent!" garde le plugin en etat de marche quand Tuner n'est pas installe.
+                                                              *tuner-registry*
+Pour ne pas charger Tuner au demarrage de Vim, un plugin peut a la place
+remplir le dictionnaire g:tuner_registry, avec le meme {spec} : >
+
+    let g:tuner_registry = get(g:, 'tuner_registry', {})
+    let g:tuner_registry['vim-foo'] =
+          \ {'description': 'Does foo.', 'options': []}
+<
+==============================================================================
+8. OPTIONS                                                     *tuner-options*
+
+                                                              *g:tuner_french*
+g:tuner_french          1 : le menu, les descriptions des options et l'aide
+                        ouverte avec "?" sont en francais (|tuner-french|).
+                        0 : en anglais. Defaut : 0
+
+                                                               *g:tuner_vimrc*
+g:tuner_vimrc           Le fichier ou les reglages sont enregistres. Defaut :
+                        '' (c'est-a-dire $MYVIMRC, ou ~/.vimrc)
+
+                                                              *g:tuner_backup*
+g:tuner_backup          1 : copier le vimrc dans vimrc.tuner.bak avant le
+                        premier changement de chaque session de Vim. 0 : pas
+                        de copie. Defaut : 1
+
+                                                              *g:tuner_height*
+g:tuner_height          Nombre de lignes de la liste. Defaut : 12
+
+                                                          *g:tuner_background*
+g:tuner_background      1 : montrer la fenetre courante, estompee, derriere la
+                        boite. 0 : montrer un fond vide. Defaut : 1
+
+==============================================================================
+9. GROUPES DE COLORATION                                     *tuner-highlight*
+
+  TunerBackground   le texte estompe derriere la boite  (defaut : Comment)
+  TunerBorder       le bord + - |                       (defaut : Normal)
+  TunerTitle        le titre de la boite                (defaut : Title)
+  TunerLevel        l'etiquette PLUGINS / OPTIONS       (defaut : Search)
+  TunerFilter       le "/" du filtre                    (defaut : Question)
+  TunerSelected     la ligne choisie                    (defaut : Visual)
+  TunerOn           [x] d'un plugin active              (defaut : Type)
+  TunerOff          [ ] d'un plugin desactive           (defaut : Comment)
+  TunerCount        le nombre d'options                 (defaut : Number)
+  TunerSummary      la description d'un plugin          (defaut : Comment)
+  TunerDots         les points entre nom et valeur      (defaut : Comment)
+  TunerSaved        le "*" d'une option enregistree     (defaut : WarningMsg)
+  TunerValue        une valeur changee                  (defaut : Constant)
+  TunerDefault      une valeur par defaut               (defaut : Comment)
+  TunerDetail       les lignes sous la liste            (defaut : Comment)
+  TunerMessage      messages comme "Enregistre : ..."   (defaut : WarningMsg)
+  TunerHint         le texte "/ pour filtrer"           (defaut : Comment)
+  TunerCursor       le curseur du filtre                (defaut : reverse)
+
+ vim:tw=78:ts=8:ft=help:norl:

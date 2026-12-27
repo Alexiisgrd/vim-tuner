@@ -10,11 +10,12 @@ CONTENTS                                                      *tuner-contents*
   1. Introduction ............................ |tuner-intro|
   2. Usage ................................... |tuner-usage|
   3. Keys in the menu ........................ |tuner-keys|
-  4. What is saved in the vimrc .............. |tuner-vimrc|
-  5. How options are found ................... |tuner-detection|
-  6. Declaring the options of a plugin ....... |tuner-register|
-  7. Options ................................. |tuner-options|
-  8. Highlight groups ........................ |tuner-highlight|
+  4. The menu in French ...................... |tuner-french|
+  5. What is saved in the vimrc .............. |tuner-vimrc|
+  6. How options are found ................... |tuner-detection|
+  7. Declaring the options of a plugin ....... |tuner-register|
+  8. Options ................................. |tuner-options|
+  9. Highlight groups ........................ |tuner-highlight|
 
 ==============================================================================
 1. INTRODUCTION                                                  *tuner-intro*
@@ -104,7 +105,27 @@ The kind of value decides what <CR> asks for:
               with "preview"), <CR> applies the theme and stays in the list
 
 ==============================================================================
-4. WHAT IS SAVED IN THE VIMRC                                    *tuner-vimrc*
+4. THE MENU IN FRENCH                                           *tuner-french*
+
+Set |g:tuner_french| to 1, in the menu (":Tuner vim-tuner", <Space> on
+"tuner_french", or "/french" in the list of plugins) or in your vimrc: >
+
+    let g:tuner_french = 1
+<
+The menu, its messages, the descriptions of the options and the help opened
+with "?" are then in French. The change is immediate. A plugin without French
+texts keeps its own.
+
+A French description comes from, in this order:
+- the key "description_fr" of the option or the plugin (|tuner-register|);
+- its French help, doc/*.frx, read like the English one (|tuner-detection|).
+
+Outside of the menu, Vim chooses the language of the help, with 'helplang'.
+":help tuner@fr" and ":help tuner@en" open the one you want. The French texts
+shown in Vim have no accents, for old terminals.
+
+==============================================================================
+5. WHAT IS SAVED IN THE VIMRC                                    *tuner-vimrc*
 
 The vimrc is |$MYVIMRC| (usually ~/.vimrc), or |g:tuner_vimrc|. Tuner only
 writes inside two blocks of lines and never touches the rest of the file.
@@ -137,7 +158,7 @@ Plugins installed in another way cannot be disabled from the menu:
 Their options can still be changed.
 
 ==============================================================================
-5. HOW OPTIONS ARE FOUND                                     *tuner-detection*
+6. HOW OPTIONS ARE FOUND                                     *tuner-detection*
 
 A plugin is a directory of 'runtimepath' (or a Pathogen bundle, or a Vim
 package) with a plugin/, autoload/ or doc/ directory. For each plugin,
@@ -159,7 +180,7 @@ numbers are numbers, text is a string, anything else an expression.
 Results are kept until Vim exits. Restart Vim to see a new plugin.
 
 ==============================================================================
-6. DECLARING THE OPTIONS OF A PLUGIN                          *tuner-register*
+7. DECLARING THE OPTIONS OF A PLUGIN                          *tuner-register*
                                                             *tuner#register()*
 A plugin can describe its options precisely: their type, the possible
 choices, a description. Tuner then shows them better than what it guesses.
@@ -168,6 +189,7 @@ tuner#register({plugin}, {spec})
         {plugin} is the name of the plugin directory ("vim-foo"; "foo"
         works too). {spec} is a dictionary:
           description   one line about the plugin
+          description_fr  optional: the same in French (|tuner-french|)
           options       a list of dictionaries with these keys:
             name          the variable, "g:foo_size" or "foo_size"
             type          "bool", "number", "string", "choice" or "expr"
@@ -175,6 +197,7 @@ tuner#register({plugin}, {spec})
             choices       for "choice": the list of possible values, or
                           the name of a function that returns it
             description   what the option does
+            description_fr  optional: the same in French
             on_change     optional: the name of a function called after
                           each change, with the variable name ("g:foo_size")
                           and the new value; a string it returns is shown
@@ -191,9 +214,11 @@ Example, in plugin/foo.vim: >
 
     silent! call tuner#register('vim-foo', {
           \ 'description': 'Does foo.',
+          \ 'description_fr': 'Fait foo.',
           \ 'options': [
           \   {'name': 'foo_size', 'type': 'number', 'default': 10,
-          \    'description': 'Size of the foo window.'},
+          \    'description': 'Size of the foo window.',
+          \    'description_fr': 'Taille de la fenetre foo.'},
           \   {'name': 'foo_side', 'type': 'choice', 'default': 'left',
           \    'choices': ['left', 'right'], 'description': 'Where it opens.'},
           \ ]})
@@ -204,10 +229,16 @@ To avoid loading Tuner when Vim starts, a plugin can instead fill the
 dictionary g:tuner_registry, with the same {spec}: >
 
     let g:tuner_registry = get(g:, 'tuner_registry', {})
-    let g:tuner_registry['vim-foo'] = {'description': 'Does foo.', 'options': []}
+    let g:tuner_registry['vim-foo'] =
+          \ {'description': 'Does foo.', 'options': []}
 <
 ==============================================================================
-7. OPTIONS                                                     *tuner-options*
+8. OPTIONS                                                     *tuner-options*
+
+                                                              *g:tuner_french*
+g:tuner_french          1: the menu, the descriptions of the options and the
+                        help opened with "?" are in French (|tuner-french|).
+                        0: in English. Default: 0
 
                                                                *g:tuner_vimrc*
 g:tuner_vimrc           The file where the settings are saved.
@@ -225,7 +256,7 @@ g:tuner_background      1: show the current window, dimmed, behind the box.
                         0: show an empty background. Default: 1
 
 ==============================================================================
-8. HIGHLIGHT GROUPS                                          *tuner-highlight*
+9. HIGHLIGHT GROUPS                                          *tuner-highlight*
 
   TunerBackground   the dimmed text behind the box      (default: Comment)
   TunerBorder       the + - | border                    (default: Normal)

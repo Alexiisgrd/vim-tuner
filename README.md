@@ -1,5 +1,7 @@
 # vim-tuner
 
+English | [French](README.fr.md)
+
 Set the options of your **plugins** and of **Vim** in a menu, without
 digging into help files or editing your vimrc by hand.
 
@@ -17,6 +19,8 @@ is saved in your vimrc.
   the rest of the file. A backup copy is made first.
 - **Vim options too**: number, tabstop, background, mouse... under the
   `vim` entry.
+- **In French if you want**: an option puts
+  [the menu and the descriptions in French](#in-french).
 - **Enable or disable plugins** installed with Pathogen.
 - Works with **every Vim from 8.0.0000 on**. Vim 8.0 has no popup window,
   so the box is drawn in a temporary tab page; everything is restored when
@@ -150,6 +154,21 @@ the option selected.
 
 ![search](assets/search.png)
 
+## In French
+
+The menu is in English by default. To have it in French, type `/french` in the
+list of plugins, `<CR>`, then `<Space>` on `tuner_french`; or, in your vimrc:
+
+```vim
+let g:tuner_french = 1
+```
+
+The menu, the descriptions of the options and the help opened with `?` are then
+in French, without accents for old terminals. A plugin without French texts
+keeps its descriptions.
+
+![the menu in French](assets/french.png)
+
 ## What is saved
 
 Tuner writes into `$MYVIMRC` (usually `~/.vimrc`) and only inside its own
@@ -198,14 +217,16 @@ silent! call tuner#register('vim-foo', {
       \ 'description': 'Does foo.',
       \ 'options': [
       \   {'name': 'foo_size', 'type': 'number', 'default': 10,
-      \    'description': 'Size of the foo window.'},
+      \    'description': 'Size of the foo window.',
+      \    'description_fr': 'Taille de la fenetre foo.'},
       \   {'name': 'foo_side', 'type': 'choice', 'default': 'left',
       \    'choices': ['left', 'right'], 'description': 'Where it opens.'},
       \ ]})
 ```
 
 Types: `bool`, `number`, `string`, `choice`, `expr`. `choices` can also be
-the name of a function that returns the list. Two optional keys let a
+the name of a function that returns the list. `description_fr` is the text shown
+by the menu in French. Two optional keys let a
 plugin keep control of its settings: `on_change`, a function called after
 each change, and `save: 0`, for a plugin that saves the value itself
 ([vim-coolor](https://github.com/Alexiisgrd/vim-coolor) does both). See
@@ -214,6 +235,7 @@ each change, and `save: 0`, for a plugin that saves the value itself
 ## Configuration
 
 ```vim
+let g:tuner_french = 1               " the menu in French
 let g:tuner_vimrc = '~/.vim/vimrc'   " where to save (default: $MYVIMRC)
 let g:tuner_backup = 0               " no vimrc.tuner.bak copy
 let g:tuner_height = 16              " lines in the list
